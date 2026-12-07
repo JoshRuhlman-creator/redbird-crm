@@ -1446,10 +1446,10 @@ select option { background: var(--surface-2); }
  </div></div>
  <div class="topbar-right">
  <div class="nav-tab" id="tab-queue" onclick="switchTab('queue')">Work Queue</div>
- <div class="nav-tab active" id="tab-accounts" onclick="switchTab('accounts')">Accounts</div>
+ <div class="nav-tab" id="tab-accounts" onclick="switchTab('accounts')">Accounts</div>
     <div class="nav-tab" id="tab-contacts" onclick="switchTab('contacts')">Contacts</div>
     <div class="nav-tab" id="tab-opportunities" onclick="switchTab('opportunities')">Opportunities</div>
-    <div class="nav-tab" id="tab-inventory" onclick="switchTab('inventory')">Inventory</div>
+    <div class="nav-tab active" id="tab-inventory" onclick="switchTab('inventory')">Inventory</div>
     <div class="nav-tab" id="tab-pipeline" onclick="switchTab('pipeline')">Reports</div>
     <div class="nav-tab" id="tab-campaigns" onclick="switchTab('campaigns')">Campaigns</div>
     <div class="nav-tab" id="tab-mgtpacket" onclick="switchTab('mgtpacket')">MGT Packet</div>
@@ -4317,11 +4317,11 @@ window.addEventListener('popstate', function(e) {
     }
   } else {
     // Parse hash
-    var hash = (location.hash || '#accounts').replace('#', '');
+    var hash = (location.hash || '#inventory').replace('#', '');
     if (hash.startsWith('account/')) {
       openAccount(decodeURIComponent(hash.replace('account/', '')), true);
     } else {
-      switchTab(hash || 'accounts', true);
+      switchTab(hash || 'inventory', true);
     }
   }
 });
@@ -9367,7 +9367,7 @@ document.addEventListener('DOMContentLoaded', function() {
   updateCounts();
   loadClonedTasks();
   loadCompletionNotes();
-  switchTab('accounts', true);
+  switchTab('inventory', true);
   // Build the Family Deep Dive index from OPPS_DATA. Cached in window.FAMILY_DEEP_DIVE.
   // Powers the per-family decliner/grower/dropout/cross-sell filters on the Accounts page.
   try { buildFamilyDeepDive(); } catch(e) { console.error('[FDD] build failed:', e); }

@@ -5,8 +5,9 @@
 // Rules (set by Josh, Dec 2026):
 //   Active customer  = a paid (non-sample) order in the last 12 months
 //   Store visit      = every active store, every 90 days
-//   Samples          = store isn't buying a product we're currently selling,
-//                      and hasn't been sampled on it recently
+//   Samples          = store isn't buying a product CATEGORY we're currently
+//                      selling (Flower, Micro Buds, Prerolls, Infused Prerolls,
+//                      Vapes, Concentrates), and hasn't been sampled on it recently
 //   Maintenance      = twice a year (every 182 days): confirm store roles
 //                      and the store's sample protocol
 //   Call             = reorder overdue, lapsed 60+ days, sales down 30%+,
@@ -101,26 +102,18 @@
   function fmtDate(d) { return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
   var FULFILLED = /closed.won|invoiced|delivered|sublotted|manifested/i;
 
-  // Product category from the product NAME (size/type token), not the
-  // product-line field — the standing convention for Redbird sales analysis.
+  // Sample categories. A store "carries" a category if it bought ANY size or
+  // format in it (3.5g, 7g or 28g all count as Flower). Read from the product
+  // NAME, not the product-line field. Same six families the CRM uses elsewhere.
   function productCat(name) {
     var q = String(name || '').toLowerCase().trim();
     if (!q || /^i-502/.test(q) || /bulk|28pk|shake/.test(q)) return null;
-    if (/live resin disposable/.test(q)) return 'Live Resin Disposable';
-    if (/cured resin disposable/.test(q)) return 'Cured Resin Disposable';
-    if (/live resin cart/.test(q)) return 'Live Resin Cart';
-    if (/cured resin cart/.test(q)) return 'Cured Resin Cart';
-    if (/donut/.test(q)) return 'Hash Rosin Donut';
-    if (/rosin|ice water hash/.test(q)) return 'Hash Rosin / Hash';
-    if (/^5pk/.test(q) && /infused/.test(q)) return '5pk Infused Preroll';
-    if (/infused/.test(q)) return '1g Infused Preroll';
-    if (/^10pk/.test(q)) return '10pk Preroll';
-    if (/^2pk/.test(q)) return '2pk Preroll';
-    if (/^0?1\.0 gram - preroll/.test(q)) return '1g Preroll';
-    if (/micro bud/.test(q)) return '14g Micro Buds';
-    if (/^0?3\.5/.test(q)) return '3.5g Flower';
-    if (/^0?7\.0/.test(q)) return '7g Flower';
-    if (/^28\.0/.test(q)) return '28g Flower';
+    if (/disposable|cart/.test(q)) return 'Vapes';
+    if (/donut|infused/.test(q)) return 'Infused Prerolls';
+    if (/rosin|ice water hash|\bhash\b|concentrate|extract/.test(q)) return 'Concentrates';
+    if (/preroll|pre-roll|joint/.test(q)) return 'Prerolls';
+    if (/micro bud/.test(q)) return 'Micro Buds';
+    if (/flower/.test(q)) return 'Flower';
     return null;
   }
 
