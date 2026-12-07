@@ -387,7 +387,8 @@
       + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last order ' + fmtDate(r.lastOrder) + ' (' + r.daysSinceOrder + 'd)</div>'
       + contactsLine(r.name)
       + '<div class="wq-links"><a onclick="WorkQueue.addContact(\'' + jsq(r.name) + '\')">+ Contact</a>'
-      + '<a onclick="WorkQueue.editAccount(\'' + jsq(r.name) + '\')">Edit account</a></div></div>';
+      + '<a onclick="WorkQueue.editAccount(\'' + jsq(r.name) + '\')">Edit account</a>'
+      + '<a onclick="WorkQueue.email(\'' + jsq(r.name) + '\')">Email</a></div></div>';
     h += '<div class="wq-items">';
     items.forEach(function (it) {
       var k = KINDS.filter(function (x) { return x.id === it.kind; })[0];
@@ -569,6 +570,150 @@
     });
   }
 
+  // ── email from the queue ─────────────────────────────────────────────
+  // Sends through Gmail with the same sign-in (initGmailAuth / gmailToken),
+  // branded layout (buildAccountEmailHTML) and 'email' activity-log entry as
+  // the account page's Email tab. Templates are filled from why the store is
+  // in the queue.
+  var mailing = null;
+  function firstName(c) { return (c && c.firstName) ? String(c.firstName).trim() : ''; }
+  function signoff() { return '\n\nBest,\n' + ((typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : ''); }
+  function templates(row) {
+    var cats = [], lastOrder = row ? fmtDate(row.lastOrder) : '';
+    (row ? row.items : []).forEach(function (it) { if (it.kind === 'sample') cats = it.cats || []; });
+    var t = {
+      reorder: { label: 'Reorder check-in', subject: 'Checking in on your Redbird order',
+        body: 'Hi {name},\n\nWanted to check in on your Redbird inventory' + (lastOrder ? ' — your last order with us was ' + lastOrder : '') + '. Is anything running low? Send me what you need and I\'ll get an order put together for you.' },
+      samples: { label: 'Sample offer', subject: 'Samples from Redbird Cannabis',
+        body: 'Hi {name},\n\nI\'d love to get some Redbird ' + (cats.length ? cats.join(', ') : 'product') + ' samples in front of your team. When is a good time to drop them off, and who should they go to?' },
+      visit: { label: 'Schedule a visit', subject: 'Stopping by soon',
+        body: 'Hi {name},\n\nI\'ll be in your area soon and would like to stop by the store to check in, walk through what\'s new, and see how Redbird is moving on your shelves. What day and time works best for you?' },
+      maintenance: { label: 'Account check-in', subject: 'Quick account check-in',
+        body: 'Hi {name},\n\nDoing a quick check-in to keep our records current:\n\n1. Who handles purchasing for the store, and is anyone else we should be in touch with?\n2. How do you prefer to receive samples — who should they go to, and on which days?\n\nThanks for the help!' },
+      blank: { label: 'Blank', subject: '', body: 'Hi {name},\n\n' }
+    };
+    return t;
+  }
+  function defaultTemplate(row) {
+    var kinds = (row ? row.items : []).map(function (i) { return i.kind; });
+    if (kinds.indexOf('call') >= 0) return 'reorder';
+    if (kinds.indexOf('sample') >= 0) return 'samples';
+    if (kinds.indexOf('visit') >= 0) return 'visit';
+    if (kinds.indexOf('maintenance') >= 0) return 'maintenance';
+    return 'blank';
+  }
+  function email(name) {
+    var row = build().rows.filter(function (r) { return r.name === name; })[0] || null;
+    var cs = (contactsFor(name) || []).filter(function (c) { return c.email; });
+    var tpls = templates(row), tk = defaultTemplate(row);
+    mailing = { name: name, row: row, tpls: tpls };
+    var connected = !!(typeof gmailToken !== 'undefined' && gmailToken);
+    var h = '<div class="wq-modal-card"><div class="wq-modal-title">Email — ' + esc(name) + '</div>';
+    h += '<div class="wq-faint" id="wqMailConn">' + (connected ? 'Gmail connected' : 'You\'ll be asked to connect Gmail when you send.') + '</div>';
+    h += '<div class="wq-label">To</div>';
+    h += cs.length
+      ? cs.map(function (c, i) {
+          return '<label class="wq-check"><input type="checkbox" class="wqTo" value="' + esc(c.email) + '" data-first="' + esc(firstName(c)) + '"' + (i === 0 ? ' checked' : '') + '> '
+            + esc(contactName(c)) + (c.title ? ' <span class="wq-faint">' + esc(c.title) + '</span>' : '') + ' <span class="wq-faint">&lt;' + esc(c.email) + '&gt;</span></label>';
+        }).join('')
+      : '<div class="wq-note" style="padding:0">No contacts with an email on file. <a onclick="WorkQueue.closeModal();WorkQueue.addContact(\'' + jsq(name) + '\')">+ Add contact</a></div>';
+    h += '<input id="wqMailExtra" class="wq-input" placeholder="Other addresses, comma-separated" style="margin-top:6px">';
+    h += '<div class="wq-label">Template</div><div class="wq-chips">' + Object.keys(tpls).map(function (k) {
+      return '<button class="wq-chip' + (k === tk ? ' active' : '') + '" data-tpl="' + k + '" onclick="WorkQueue.useTemplate(\'' + k + '\')">' + esc(tpls[k].label) + '</button>';
+    }).join('') + '</div>';
+    h += '<div class="wq-label">Subject</div><input id="wqMailSubject" class="wq-input">';
+    h += '<div class="wq-label">Message</div><textarea id="wqMailBody" class="wq-text" style="min-height:180px"></textarea>';
+    if (row && row.items.some(function (i) { return i.kind === 'call'; })) {
+      h += '<label class="wq-check"><input type="checkbox" id="wqMailCountsCall"> Count this as the call for this store (clears it from the Call list)</label>';
+    }
+    h += '<div id="wqMailStatus" class="wq-status"></div>';
+    h += '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Cancel</button>'
+      + '<button class="wq-btn primary" id="wqMailSend" onclick="WorkQueue.sendEmail()">Send</button></div></div>';
+    showModal(h);
+    Array.prototype.forEach.call(document.querySelectorAll('.wqTo'), function (el) { el.addEventListener('change', function () { fillName(); }); });
+    useTemplate(tk);
+  }
+  function greetName() {
+    var names = Array.prototype.slice.call(document.querySelectorAll('.wqTo:checked')).map(function (x) { return x.getAttribute('data-first'); }).filter(Boolean);
+    if (!names.length) return 'there';
+    if (names.length === 1) return names[0];
+    return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+  function fillName() {
+    var b = document.getElementById('wqMailBody'); if (!b || !mailing || !mailing.greeted) return;
+    // Only swap the greeting if the person hasn't edited it.
+    var m = b.value.match(/^Hi ([^,\n]*),/);
+    if (m && m[1] === mailing.greeted) { var g = greetName(); b.value = b.value.replace(/^Hi [^,\n]*,/, 'Hi ' + g + ','); mailing.greeted = g; }
+  }
+  function useTemplate(k) {
+    if (!mailing) return;
+    var t = mailing.tpls[k]; if (!t) return;
+    var g = greetName();
+    document.getElementById('wqMailSubject').value = t.subject;
+    document.getElementById('wqMailBody').value = t.body.replace('{name}', g) + (k === 'blank' ? '' : signoff());
+    mailing.greeted = g;
+    Array.prototype.forEach.call(document.querySelectorAll('.wq-chip[data-tpl]'), function (el) { el.classList.toggle('active', el.getAttribute('data-tpl') === k); });
+  }
+  function sendEmail() {
+    if (!mailing) return;
+    var name = mailing.name;
+    var status = document.getElementById('wqMailStatus');
+    var to = Array.prototype.slice.call(document.querySelectorAll('.wqTo:checked')).map(function (x) { return x.value; });
+    ((document.getElementById('wqMailExtra') || {}).value || '').split(/[,;\s]+/).forEach(function (e) { if (e && to.indexOf(e) < 0) to.push(e); });
+    var bad = to.filter(function (e) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e); });
+    var subject = (document.getElementById('wqMailSubject').value || '').trim();
+    var body = (document.getElementById('wqMailBody').value || '').trim();
+    if (!to.length) { status.textContent = 'Pick at least one recipient.'; return; }
+    if (bad.length) { status.textContent = 'Not a valid email: ' + bad.join(', '); return; }
+    if (!subject) { status.textContent = 'Add a subject.'; return; }
+    if (!body) { status.textContent = 'Write a message.'; return; }
+    if (typeof initGmailAuth !== 'function' || typeof buildAccountEmailHTML !== 'function') { status.textContent = 'Email isn\'t available on this page.'; return; }
+    if (typeof gmailToken === 'undefined' || !gmailToken) {
+      status.textContent = 'Connecting Gmail…';
+      initGmailAuth(function () { var c = document.getElementById('wqMailConn'); if (c) c.textContent = 'Gmail connected'; sendEmail(); });
+      return;
+    }
+    var countsCall = !!(document.getElementById('wqMailCountsCall') || {}).checked;
+    var btn = document.getElementById('wqMailSend'); btn.disabled = true; btn.textContent = 'Sending…'; status.textContent = '';
+    var boundary = 'wq_' + Date.now();
+    var subj = (typeof mimeEncodeSubject === 'function') ? mimeEncodeSubject(subject) : subject;
+    var raw = ['To: ' + to.join(', '), 'Subject: ' + subj, 'MIME-Version: 1.0',
+      'Content-Type: multipart/alternative; boundary="' + boundary + '"', '',
+      '--' + boundary, 'Content-Type: text/plain; charset=utf-8', '', body, '',
+      '--' + boundary, 'Content-Type: text/html; charset=utf-8', '', buildAccountEmailHTML(subject, body), '',
+      '--' + boundary + '--'].join('\r\n');
+    var encoded = btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+      method: 'POST', headers: { 'Authorization': 'Bearer ' + gmailToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ raw: encoded })
+    }).then(function (r) {
+      if (r.status === 401) { gmailToken = null; throw new Error('Gmail sign-in expired. Press Send again to reconnect.'); }
+      return r.json();
+    }).then(function (data) {
+      if (!data || !data.id) throw new Error(data && data.error && data.error.message ? data.error.message : 'Send failed');
+      var note = 'Email sent to ' + to.join(', ') + ' - Subject: ' + subject;
+      logEntry(name, 'email', note);
+      if (countsCall) { st.localLog.push({ account: name, type: 'call', notes: 'Email instead of call', user: currentUser(), d: new Date() }); logEntry(name, 'call', 'Reached out by email instead of a call - Subject: ' + subject, true); }
+      closeModal(); render(); toast('Email sent to ' + to.join(', '));
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = 'Send'; status.textContent = e.message;
+    });
+  }
+  function currentUser() { return (typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : 'Unknown'; }
+  // Write one entry to Activity_Log (same Apps Script 'log' action as everywhere else).
+  function logEntry(name, type, notes, quiet) {
+    jsonp('?action=log&account=' + encodeURIComponent(name) + '&type=' + encodeURIComponent(type)
+      + '&notes=' + encodeURIComponent(notes) + '&user=' + encodeURIComponent(currentUser()), function (resp, err) {
+      if (!(resp && resp.ok) && !quiet) toast('The email went out, but logging it to the activity log failed' + (err ? ' (' + err + ')' : '') + '.');
+    });
+  }
+  function toast(msg) {
+    var t = document.getElementById('wqToast');
+    if (!t) { t = document.createElement('div'); t.id = 'wqToast'; t.className = 'wq-toast'; document.body.appendChild(t); }
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, 4000);
+  }
+
   // Re-draw the queue whenever contacts load, save or delete. The CRM calls
   // renderContactsList() in all three cases, so wrap it.
   (function hookContacts() {
@@ -593,6 +738,7 @@
     addContact: function (name) { if (typeof openContactModalForAccount === 'function') openContactModalForAccount(name); },
     editContact: function (id) { if (typeof openContactModal === 'function') openContactModal(id); },
     editAccount: editAccount, saveAccount: saveAccount,
+    email: email, useTemplate: useTemplate, sendEmail: sendEmail,
     _build: build, _cfg: CFG, _state: st
   };
   // crm.html's renderActive() calls this whenever tasks or data change.
