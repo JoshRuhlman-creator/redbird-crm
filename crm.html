@@ -113,72 +113,6 @@ body {
   flex-direction: column;
   gap: 2px;
 }
-.sb-label {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 1.8px;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  padding: 10px 10px 4px;
-  font-family: 'Space Mono', monospace;
-}
-.sb-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  transition: all .12s;
-  position: relative;
-}
-.sb-item:hover { background: rgba(255,255,255,0.04); color: var(--text); }
-.sb-item.active { background: var(--red-light); color: var(--red); }
-.sb-item.active::before {
-  content: '';
-  position: absolute;
-  left: 0; top: 50%;
-  transform: translateY(-50%);
-  width: 2px; height: 60%;
-  background: var(--red);
-  border-radius: 2px;
-}
-.sb-count {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 700;
-  font-family: 'Space Mono', monospace;
-  color: var(--text-faint);
-  background: rgba(255,255,255,0.05);
-  padding: 1px 7px;
-  border-radius: 20px;
-  min-width: 28px;
-  text-align: center;
-}
-.sb-item.active .sb-count { color: var(--red); background: rgba(200,16,46,0.12); }
-.sb-divider { height: 1px; background: var(--border); margin: 8px 10px; }
-.sb-icon { width: 14px; height: 14px; flex-shrink: 0; border-radius: 3px; display: inline-block; }
-.sb-icon-all { background: var(--border-strong); }
-.sb-icon-today { background: var(--red); border-radius: 50%; }
-.sb-icon-overdue { background: var(--red); clip-path: polygon(50% 0%,100% 100%,0% 100%); border-radius: 0; }
-.sb-icon-week { background: none; border: 2px solid var(--border-strong); border-radius: 2px; }
-.sb-icon-month { background: none; border: 2px solid var(--border-strong); border-radius: 50%; }
-
-/* Sidebar stats footer */
-.sb-stats {
-  margin-top: auto;
-  padding: 12px 10px;
-  border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.sb-stat-item { text-align: center; }
-.sb-stat-val { font-size: 18px; font-family: 'Bebas Neue', sans-serif; letter-spacing: 1px; color: var(--text); }
-.sb-stat-label { font-size: 9px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 1px; }
 
 /* ── MAIN CONTENT ── */
 .main { overflow-y: auto; background: var(--bg); padding: 32px 36px 24px; }
@@ -269,61 +203,13 @@ select option { background: var(--surface-2); }
 
 /* ── VIEW TOGGLE ── */
 .view-toggle { display: flex; gap: 4px; }
-.view-btn {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 7px 12px;
-  font-family: 'DM Sans', sans-serif;
-  font-size: 12px;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all .15s;
-}
-.view-btn.active { background: var(--surface-3); border-color: var(--border-strong); color: var(--text); }
 
 .calendar-grid { display: grid; grid-template-columns: repeat(7,1fr); gap: 4px; margin-bottom: 4px; }
-/* ── CALENDAR ── */
-.cal-nav {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.cal-nav-btn {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 6px 12px;
-  color: var(--text-muted);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all .15s;
-}
-.cal-nav-btn:hover { color: var(--text); border-color: var(--border-strong); }
-.cal-month-label {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 20px;
-  letter-spacing: 2px;
-  color: var(--text);
-}
-.cal-grid-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.cal-day-headers { display: grid; grid-template-columns: repeat(5,1fr); border-bottom: 1px solid var(--border); }
-.cal-day-header { padding: 8px; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--text-faint); font-family: 'Space Mono', monospace; }
-.cal-grid { display: grid; grid-template-columns: repeat(5,1fr); }
-.cal-day { min-height: 90px; padding: 8px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); transition: background .1s; cursor: pointer; }
-.cal-day:hover { background: rgba(255,255,255,0.02); }
-.cal-day.other-month { opacity: .35; }
-.cal-day.today { background: var(--red-light); }
-.cal-day-num { font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; display: flex; align-items: center; gap: 4px; }
 .today-dot { width: 5px; height: 5px; background: var(--red); border-radius: 50%; }
-.cal-task-pill { font-size: 10px; padding: 2px 6px; border-radius: 4px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .pill-followup { background: rgba(34,197,94,0.15); color: var(--green); }
 .pill-maintenance { background: rgba(245,158,11,0.15); color: var(--amber); }
 .pill-overdue { background: rgba(200,16,46,0.15); color: var(--red); }
 .pill-vape { background: rgba(139,92,246,0.15); color: var(--purple); }
-.cal-more { font-size: 10px; color: var(--text-faint); padding: 1px 4px; cursor: pointer; }
-.cal-more:hover { color: var(--red); }
 
 /* ── LIST VIEW ── */
 .day-group { margin-bottom: 20px; }
@@ -334,27 +220,6 @@ select option { background: var(--surface-2); }
 .badge-today { background: rgba(200,16,46,0.15); color: var(--red); border: 1px solid var(--red-border); }
 .badge-overdue { background: rgba(200,16,46,0.12); color: var(--red); }
 .task-count-badge { margin-left: auto; font-size: 10px; color: var(--text-faint); font-family: 'Space Mono', monospace; }
-
-/* ── TASK CARDS ── */
-.task-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 3px solid transparent;
-  border-radius: var(--radius-sm);
-  margin-bottom: 6px;
-  cursor: pointer;
-  transition: all .15s;
-}
-.task-card:hover { border-color: var(--border-strong); border-left-color: inherit; background: var(--surface-2); transform: translateX(1px); }
-.task-card.followup { border-left-color: var(--green); }
-.task-card.maintenance { border-left-color: var(--amber); }
-.task-card.overdue { border-left-color: var(--red); }
-.task-card.vape { border-left-color: var(--purple); }
-.task-card.done { opacity: .45; }
 
 .task-check {
   width: 20px; height: 20px;
@@ -1016,7 +881,6 @@ select option { background: var(--surface-2); }
 /* ── CALENDAR GRID FIX ── */
 #calDayHeaders { display: grid !important; grid-template-columns: repeat(7,1fr) !important; }
 #calGrid { display: grid !important; grid-template-columns: repeat(7,1fr) !important; gap: 1px; background: var(--border); }
-#calGrid .cal-day { background: var(--surface); }
 
 /* ── TASK PILL COLORS ── */
 .pill-vape { background: var(--purple-bg); color: var(--purple); border: 1px solid rgba(124,58,237,0.2); }
@@ -1024,38 +888,8 @@ select option { background: var(--surface-2); }
 .pill-maintenance { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-border); }
 .pill-overdue { background: var(--red-light); color: var(--red); border: 1px solid var(--red-border); }
 
-/* ── SIDEBAR SUMMARY STATS ── */
-.stat-mini {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  border-radius: 7px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  margin-bottom: 3px;
-}
-.stat-mini-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  font-weight: 500;
-}
-.stat-mini-val {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-.stat-mini-val.red { color: var(--red); }
-.stat-mini-val.green { color: var(--green); }
-.stat-mini-val.amber { color: var(--amber); }
-
 /* ── CALENDAR FULL WIDTH FIX ── */
 #calView { width: 100%; overflow-x: hidden; }
-.cal-grid-wrap { width: 100%; box-sizing: border-box; }
-.cal-day-headers { width: 100%; box-sizing: border-box; }
-.cal-grid { width: 100%; box-sizing: border-box; }
-.cal-day { box-sizing: border-box; min-width: 0; }
 .main-inner { overflow-x: hidden; }
 
 /* ── EMAIL COMPOSE ── */
@@ -1138,66 +972,6 @@ select option { background: var(--surface-2); }
   gap: 0;
 }
 
-
-/* GMAIL-STYLE INBOX */
-.inbox-toolbar {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 6px 10px; margin-bottom: 10px;
-  position: sticky; top: 0; z-index: 10;
-}
-.inbox-toolbar .ib-check {
-  width: 16px; height: 16px; cursor: pointer; accent-color: var(--red);
-  margin-right: 4px;
-}
-.inbox-toolbar .ib-action {
-  background: transparent; border: 1px solid transparent; padding: 5px 10px;
-  border-radius: 5px; cursor: pointer; font-size: 12px; font-weight: 600;
-  color: var(--text-muted); font-family: 'DM Sans', sans-serif;
-}
-.inbox-toolbar .ib-action:hover { background: var(--surface-2); border-color: var(--border); color: var(--text); }
-.inbox-toolbar .ib-action.primary { background: var(--red); color: #fff; border-color: var(--red); }
-.inbox-toolbar .ib-action.primary:hover { background: #a01820; border-color: #a01820; }
-.inbox-toolbar .ib-action:disabled { opacity: .35; cursor: not-allowed; }
-.inbox-toolbar .ib-divider { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
-.inbox-toolbar .ib-count { font-size: 11px; color: var(--text-faint); margin-left: auto; font-family: 'Space Mono', monospace; }
-
-/* Pills filter */
-.inbox-pills { display: flex; gap: 4px; }
-.inbox-pill {
-  padding: 4px 10px; border-radius: 99px; font-size: 11px; font-weight: 600;
-  cursor: pointer; background: transparent; border: 1px solid var(--border);
-  color: var(--text-muted); font-family: 'DM Sans', sans-serif;
-}
-.inbox-pill:hover { background: var(--surface-2); }
-.inbox-pill.active { background: #111; color: #fff; border-color: #111; }
-
-/* Inbox row */
-.inbox-section-hdr {
-  font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
-  color: var(--text-faint); padding: 12px 12px 6px; background: transparent;
-  font-family: 'Space Mono', monospace;
-}
-.inbox-section-hdr.is-today { color: var(--red); }
-.inbox-section-hdr.is-overdue { color: #a01820; }
-
-.inbox-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px 12px; border-bottom: 1px solid var(--border);
-  cursor: pointer; background: var(--white);
-  transition: background 0.1s;
-  border-left: 3px solid transparent;
-}
-.inbox-row:hover { background: var(--surface-2); box-shadow: inset 1px 0 0 var(--border-strong); }
-.inbox-row.selected { background: #fff8d8; }
-.inbox-row.selected:hover { background: #fff5c8; }
-.inbox-row.unread { font-weight: 600; }
-.inbox-row.done { opacity: .55; }
-.inbox-row.done .ib-task, .inbox-row.done .ib-account { text-decoration: line-through; color: var(--text-faint); }
-.inbox-row.followup { border-left-color: var(--green); }
-.inbox-row.vape { border-left-color: var(--purple); }
-.inbox-row.maintenance { border-left-color: var(--amber); }
-
 /* ── ACTIVITY LOG ENTRIES (account detail page) ── */
 .al-entry {
   display: grid;
@@ -1266,148 +1040,14 @@ select option { background: var(--surface-2); }
   white-space: nowrap;
   align-self: flex-start;
 }
-.inbox-row.overdue { border-left-color: var(--red); background: #fff8f8; }
-.inbox-row.overdue:hover { background: #fff0f0; }
-
-.inbox-row .ib-row-check {
-  width: 16px; height: 16px; cursor: pointer; accent-color: var(--red); flex-shrink: 0;
-}
-.inbox-row .ib-done-toggle {
-  width: 18px; height: 18px; border-radius: 4px; border: 1.5px solid var(--border-strong);
-  background: var(--white); cursor: pointer; display: flex; align-items: center; justify-content: center;
-  font-size: 11px; color: transparent; flex-shrink: 0; padding: 0;
-  transition: all 0.15s;
-}
-.inbox-row .ib-done-toggle:hover { border-color: var(--green); background: var(--green-bg); color: var(--green); }
-.inbox-row .ib-done-toggle.done { background: var(--green); border-color: var(--green); color: #fff; }
-.inbox-row .ib-account {
-  font-size: 13px; font-weight: 600; color: var(--text); flex-shrink: 0;
-  min-width: 180px; max-width: 220px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.inbox-row .ib-task {
-  font-size: 13px; color: var(--text-muted); flex: 1; min-width: 0;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.inbox-row .ib-chip {
-  font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 4px;
-  text-transform: uppercase; letter-spacing: .04em; flex-shrink: 0;
-}
-.inbox-row .ib-chip.followup { background: var(--green-bg); color: var(--green); }
-.inbox-row .ib-chip.vape { background: #EEEDFE; color: #3C3489; }
-.inbox-row .ib-chip.maintenance { background: #FAEEDA; color: #633806; }
-.inbox-row .ib-chip.overdue { background: #FCEBEB; color: #791F1F; }
-.inbox-row .ib-date {
-  font-size: 11px; color: var(--text-faint); font-family: 'Space Mono', monospace;
-  flex-shrink: 0; min-width: 60px; text-align: right;
-}
-.inbox-row .ib-date.is-today { color: var(--red); font-weight: 700; }
-.inbox-row .ib-date.is-overdue { color: var(--red); font-weight: 700; }
-
-.inbox-empty {
-  text-align: center; padding: 60px 20px; color: var(--text-faint); font-size: 14px;
-  background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border);
-}
-.inbox-empty .ie-icon { font-size: 48px; margin-bottom: 12px; opacity: .3; }
 
 /* hide list-view default styles */
 .list-view { padding: 0; }
 
-
-/* GMAIL TWO-PANE LAYOUT */
-.gmail-layout {
-  display: grid; grid-template-columns: 200px 1fr; gap: 12px;
-  min-height: 600px;
-}
-.gmail-sidebar {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 8px; height: fit-content; position: sticky; top: 0;
-}
-.gmail-sb-tab {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-  border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
-  color: var(--text-muted); margin-bottom: 2px;
-}
-.gmail-sb-tab:hover { background: var(--surface-2); }
-.gmail-sb-tab.active { background: #FCEBEB; color: var(--red); }
-.gmail-sb-tab .gsb-count {
-  margin-left: auto; font-size: 11px; padding: 2px 7px; border-radius: 99px;
-  background: var(--surface-2); color: var(--text-muted); font-family: 'Space Mono', monospace;
-}
-.gmail-sb-tab.active .gsb-count { background: var(--red); color: #fff; }
-.gmail-sb-divider { height: 1px; background: var(--border); margin: 8px 0; }
-.gmail-sb-section {
-  font-size: 9px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
-  color: var(--text-faint); padding: 8px 12px 4px; font-family: 'Space Mono', monospace;
-}
-
-.gmail-main {
-  display: flex; flex-direction: column; min-width: 0;
-}
-.gmail-scope-bar {
-  display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
-}
-.gmail-scope-btn {
-  padding: 5px 14px; border-radius: 6px; font-size: 12px; font-weight: 600;
-  cursor: pointer; background: var(--surface); border: 1px solid var(--border);
-  color: var(--text-muted); font-family: 'DM Sans', sans-serif;
-}
-.gmail-scope-btn:hover { background: var(--surface-2); }
-.gmail-scope-btn.active { background: #111; color: #fff; border-color: #111; }
-.gmail-scope-count { font-size: 11px; color: var(--text-faint); margin-left: auto; font-family: 'Space Mono', monospace; }
-
-.gmail-content {
-  display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px;
-}
-.gmail-list {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  overflow: hidden; min-height: 400px; max-height: 70vh; overflow-y: auto;
-}
-.gmail-detail {
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: 20px; height: fit-content; position: sticky; top: 0;
-}
-.gmail-detail-empty {
-  color: var(--text-faint); font-size: 13px; text-align: center; padding: 40px 20px;
-}
-.gmail-detail-hdr {
-  border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px;
-}
-.gmail-detail-account {
-  font-size: 16px; font-weight: 700; color: var(--text); cursor: pointer;
-}
-.gmail-detail-account:hover { color: var(--red); text-decoration: underline; }
-.gmail-detail-task { font-size: 14px; color: var(--text-muted); margin-top: 4px; }
-.gmail-detail-meta { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.gmail-detail-row {
-  display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border);
-  font-size: 12px;
-}
-.gmail-detail-row .gd-label { color: var(--text-faint); width: 90px; flex-shrink: 0; font-weight: 600; }
-.gmail-detail-row .gd-value { color: var(--text); flex: 1; }
-.gmail-detail-actions { display: flex; gap: 6px; margin-top: 16px; flex-wrap: wrap; }
-.gmail-detail-actions button {
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px;
-  padding: 7px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
-  font-family: 'DM Sans', sans-serif; color: var(--text);
-}
-.gmail-detail-actions button:hover { background: var(--border); }
-.gmail-detail-actions button.primary { background: var(--red); color: #fff; border-color: var(--red); }
-.gmail-detail-actions button.primary:hover { background: #a01820; }
-
-.inbox-row.active-detail { background: #FCEBEB !important; box-shadow: inset 3px 0 0 var(--red); }
-
 @media (max-width: 1100px) {
-  .gmail-content { grid-template-columns: 1fr; }
-  .gmail-detail { display: none; }
-  .gmail-detail.show-mobile { display: block; }
 }
 @media (max-width: 800px) {
-  .gmail-layout { grid-template-columns: 1fr; }
 }
-
-/* Queue page — full width task list */
-#queuePage .task-card { width: 100%; box-sizing: border-box; }
 
 /* Account detail — 2 col grid */
 .acct-grid {
@@ -1505,42 +1145,6 @@ select option { background: var(--surface-2); }
 
 /* Queue full width */
 #queuePage { width: 100%; box-sizing: border-box; }
-.task-card { width: 100%; box-sizing: border-box; }
-
-/* Account row left-aligned layout */
-
-
-
-
-/* ── CALENDAR NAV BUTTONS ── */
-.cal-today-btn {
-  background: var(--red-light);
-  border: 1px solid var(--red-border);
-  border-radius: 7px;
-  padding: 6px 14px;
-  color: var(--red);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  font-family: 'DM Sans', sans-serif;
-  transition: all .15s;
-  letter-spacing: .3px;
-}
-.cal-today-btn:hover { background: var(--red); color: #fff; }
-
-/* Week view */
-.week-grid-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.week-day-headers { display: grid; grid-template-columns: repeat(7,1fr); border-bottom: 1px solid var(--border); }
-.week-day-header { padding: 10px 8px; text-align: center; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--text-faint); font-family: 'Space Mono', monospace; }
-.week-day-header.is-today { color: var(--red); }
-.week-grid { display: grid; grid-template-columns: repeat(7,1fr); min-height: 200px; }
-.week-day { padding: 10px 8px; border-right: 1px solid var(--border); min-height: 200px; box-sizing: border-box; }
-.week-day:last-child { border-right: none; }
-.week-day.today { background: var(--red-light); }
-.week-day.other-week { opacity: .4; }
-.week-task-pill { font-size: 11px; padding: 4px 8px; border-radius: 5px; margin-bottom: 4px; cursor: pointer; line-height: 1.3; }
-.week-task-pill:hover { opacity: .85; }
-.week-empty { font-size: 11px; color: var(--text-faint); padding: 4px 0; }
 
 /* ── ACCOUNT LIST ROW — consolidated ── */
 .al-main { flex:1; min-width:0; padding:12px 16px; display:flex; flex-direction:column; gap:5px; }
@@ -1624,41 +1228,6 @@ select option { background: var(--surface-2); }
 .inv-strain-name { font-weight:600; color:var(--text); }
 .inv-live-badge { font-size:9px; font-weight:700; background:#ede9fe; color:#7c3aed; border-radius:4px; padding:2px 5px; margin-left:6px; letter-spacing:.5px; vertical-align:middle; }
 .inv-zero { color:var(--border); }
-
-/* ── CRM STORIES ── */
-#crmStoriesRow::-webkit-scrollbar { display:none; }
-.crm-story {
-  display:flex; flex-direction:column; align-items:center; gap:4px;
-  flex-shrink:0; cursor:pointer; width:72px;
-}
-.crm-story-ring {
-  width:56px; height:56px; border-radius:50%; padding:2px;
-  background:linear-gradient(135deg, var(--red), #FF6B35, var(--amber));
-}
-.crm-story-ring.done { background:var(--green); }
-.crm-story-ring.overdue { background:linear-gradient(135deg, #EF4444, #B91C1C); }
-.crm-story-inner {
-  width:100%; height:100%; border-radius:50%;
-  background:var(--surface); display:flex; align-items:center; justify-content:center;
-  font-size:15px; font-weight:700; color:var(--text);
-  border:2px solid var(--bg);
-}
-.crm-story-ring.done .crm-story-inner { color:var(--green); font-size:18px; }
-.crm-story-name {
-  font-size:9px; color:var(--text-muted); max-width:72px;
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:center;
-}
-.crm-feed-item {
-  display:flex; align-items:center; gap:10px; padding:8px 16px; border-bottom:1px solid var(--border);
-}
-.crm-feed-avatar {
-  width:28px; height:28px; border-radius:50%; background:var(--surface-2);
-  display:flex; align-items:center; justify-content:center;
-  font-size:10px; font-weight:700; color:var(--text-faint); flex-shrink:0;
-}
-.crm-feed-text { flex:1; font-size:12px; color:var(--text-muted); }
-.crm-feed-text strong { color:var(--text); }
-.crm-feed-time { font-size:10px; color:var(--text-faint); font-family:'Space Mono',monospace; flex-shrink:0; }
 
 /* ── CAMPAIGNS PAGE ── */
 #campaignsPage { width:100%; box-sizing:border-box; padding:24px 28px; }
@@ -1829,8 +1398,8 @@ select option { background: var(--surface-2); }
  <img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiIHN0YW5kYWxvbmU9Im5vIj8+CjwhRE9DVFlQRSBzdmcgUFVCTElDICItLy9XM0MvL0RURCBTVkcgMS4xLy9FTiIgImh0dHA6Ly93d3cudzMub3JnL0dyYXBoaWNzL1NWRy8xLjEvRFREL3N2ZzExLmR0ZCI+Cjxzdmcgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgdmlld0JveD0iMCAwIDk1MyA5MzQiIHZlcnNpb249IjEuMSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiB4bWxuczp4bGluaz0iaHR0cDovL3d3dy53My5vcmcvMTk5OS94bGluayIgeG1sOnNwYWNlPSJwcmVzZXJ2ZSIgeG1sbnM6c2VyaWY9Imh0dHA6Ly93d3cuc2VyaWYuY29tLyIgc3R5bGU9ImZpbGwtcnVsZTpldmVub2RkO2NsaXAtcnVsZTpldmVub2RkO3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbWl0ZXJsaW1pdDoyOyI+CiAgICA8ZyB0cmFuc2Zvcm09Im1hdHJpeCgxLDAsMCwxLC03NjE3NiwwKSI+CiAgICAgICAgPGcgaWQ9IlBhZ2UtNCIgc2VyaWY6aWQ9IlBhZ2UgNCIgdHJhbnNmb3JtPSJtYXRyaXgoNC4xNjY2NywwLDAsNC4xNjY2Nyw3NjE3Ni42LDApIj4KICAgICAgICAgICAgPHJlY3QgeD0iMCIgeT0iMCIgd2lkdGg9IjIyOC40NiIgaGVpZ2h0PSIyMjQuMDc2IiBzdHlsZT0iZmlsbDpub25lOyIvPgogICAgICAgICAgICA8ZyBpZD0iQmFja2dyb3VuZCI+CiAgICAgICAgICAgIDwvZz4KICAgICAgICAgICAgPGcgaWQ9IkxvZ28tQXJ0IiBzZXJpZjppZD0iTG9nbyBBcnQiPgogICAgICAgICAgICAgICAgPGcgdHJhbnNmb3JtPSJtYXRyaXgoMSwwLDAsMSwxMDUuOTUsMTIxLjk3NikiPgogICAgICAgICAgICAgICAgICAgIDxwYXRoIGQ9Ik0wLC0xOS44MTdDMC4wMDEsLTE5LjgxNyAwLjAwMiwtMTkuODE3IDAuMDAyLC0xOS44MThDMC4wMDMsLTE5LjgxOSAwLjAwNCwtMTkuODIgMC4wMDUsLTE5LjgyQzAuODgxLC0yMC41OTMgMS43OSwtMjEuMzY4IDIuNzIzLC0yMi4xMTZDMy42NTYsLTIyLjg2NCA0LjYxMywtMjMuNTg3IDUuNTg3LC0yNC4yNTRDNy44NDgsLTI1LjcxNSA5Ljk1MywtMjYuODczIDExLjkzMiwtMjcuNzc1QzEzLjkxMSwtMjguNjc2IDE1Ljc2MywtMjkuMzIxIDE3LjUxNiwtMjkuNzU2QzIyLjIsLTMwLjkxNSAyNi4xNzgsLTMwLjU3NyAyOS45NzYsLTI5LjYzN0MzMy43NzQsLTI4LjY5NiAzNy4zOTQsLTI3LjE1MyA0MS4zNjMsLTI1LjlDNDQuNTM0LC0yNC44OTggNDcuOTI4LC0yNC4wOCA1MS44MTQsLTIzLjkwM0M1NS42OTksLTIzLjcyNiA2MC4wNzYsLTI0LjE5MSA2NS4yMTQsLTI1Ljc1QzY1LjIxNywtMjUuNzUxIDY1LjIyLC0yNS43NTEgNjUuMjIyLC0yNS43NTJDNjcuMzk4LC0yNi4yMSA2OS41OTUsLTI2LjY2MiA3MS43OSwtMjdDNzMuOTM1LC0yNy4zMyA3Ni4wNzcsLTI3LjU1IDc4LjE5NCwtMjcuNTYxQzc4LjI2NiwtMjcuNTYxIDc4LjMxMywtMjcuNjMzIDc4LjI4NSwtMjcuNjk5QzcwLjA2OSwtNDYuNjE0IDU4LjQwOCwtNjQuMzE2IDQ0LjM4NSwtODAuMjExQzMwLjM5NywtOTYuMDY2IDE0LjA1OSwtMTEwLjEyNCAtMy41NTksLTEyMS43OTlDLTMuNjQsLTEyMS44NTMgLTMuNzQzLC0xMjEuNzcgLTMuNzA3LC0xMjEuNjc5Qy0xLjU0NSwtMTE2LjI0NCAwLjQ2OSwtMTEwLjczNSAyLjMzMSwtMTA1LjE1N0M0LjIyNywtOTkuNDc4IDUuOTY0LC05My43MjYgNy41MzksLTg3LjkwN0M2LjYyOCwtODkuMjA0IDUuNzA4LC05MC40OTQgNC43NzgsLTkxLjc3N0MzLjg0OSwtOTMuMDYgMi45MSwtOTQuMzM2IDEuOTYyLC05NS42MDRDMC41ODksLTk3LjQ0MiAtMS40MiwtMTAwLjExNiAtMy4yNjksLTEwMi41MDVDLTQuOTkzLC0xMDQuNzMzIC02LjU3OCwtMTA2LjcxMiAtNy4zNzYsLTEwNy41MjhDLTcuNDM3LC0xMDcuNTkgLTcuNTM5LC0xMDcuNTQzIC03LjU0MSwtMTA3LjQ1NkMtOC4wNDgsLTg0LjQwMyAtMjIuMzEzLC02MS4zMDkgLTQxLjU5NSwtNDIuMTkyQy02MC44MjMsLTIzLjEyOSAtODUuMDQsLTguMDIxIC0xMDUuNTc1LC0wLjg1NEMtMTA1LjY3MywtMC44MTkgLTEwNS42NTYsLTAuNjgzIC0xMDUuNTUzLC0wLjY2OUMtODIuNzI0LDIuNTE3IC02MC41NTgsMTAuMzYgLTQwLjc5NiwyMi4wNDJDLTIwLjkxOSwzMy43OTMgLTMuNDc2LDQ5LjQyNyA5Ljc2NCw2OC4xMTVDMTMuNDU4LDczLjMyOCAxNi44MjMsNzguNzc5IDE5LjgyNCw4NC40NUMyMi44LDkwLjA3MyAyNS40MTYsOTUuOTEyIDI3LjYzNSwxMDEuOTQ4QzI3LjY2MSwxMDIuMDE4IDI3Ljc1MSwxMDIuMDM2IDI3LjgwMiwxMDEuOTgyQzMxLjM1MSw5OC4xODggMzQuNjk5LDk0LjIzOCAzNy44MzMsOTAuMTQyQzQwLjk5NCw4Ni4wMTIgNDMuOTM4LDgxLjczMiA0Ni42NTQsNzcuMzExQzQ2LjY2NSw3Ny4yOTMgNDYuNjcsNzcuMjcyIDQ2LjY2OSw3Ny4yNUM0NS44MzIsNjMuNDY5IDQyLjgzNSw0OS45MzggMzguMDExLDM3LjA4MUMzMy4xODQsMjQuMjE0IDI2LjUyNSwxMi4wMjIgMTguMzcsMC45MjlDMTUuNjI5LC0yLjc5OCAxMi43MTksLTYuNDAxIDkuNjU0LC05Ljg2NEM2LjU4OCwtMTMuMzI3IDMuMzY2LC0xNi42NSAwLC0xOS44MTciIHN0eWxlPSJmaWxsOnJnYigyMTIsMCwyOCk7ZmlsbC1ydWxlOm5vbnplcm87Ii8+CiAgICAgICAgICAgICAgICA8L2c+CiAgICAgICAgICAgICAgICA8ZyB0cmFuc2Zvcm09Im1hdHJpeCgxLDAsMCwxLDE4Ny43ODksMTQ1LjQ1OSkiPgogICAgICAgICAgICAgICAgICAgIDxwYXRoIGQ9Ik0wLC00Mi42NDZDLTAuMDI3LC00Mi42NTggLTAuMDYsLTQyLjY1OCAtMC4wODYsLTQyLjY0NUMtMi42NiwtNDEuNDE1IC01LjEzLC00MC4wMzEgLTcuNDgzLC0zOC41MDdDLTkuODQ5LC0zNi45NzUgLTEyLjA5NiwtMzUuMzAxIC0xNC4yMDksLTMzLjVDLTE0LjIzLC0zMy40ODEgLTE0LjI1LC0zMy40NjMgLTE0LjI3LC0zMy40NDZDLTE0LjI5MSwtMzMuNDI4IC0xNC4zMTEsLTMzLjQxMSAtMTQuMzMxLC0zMy4zOTRDLTE3LjM0NSwtMzAuODEzIC0yMC4wODYsLTI3Ljk3IC0yMi41MTEsLTI0LjkwNkMtMjQuOTM2LC0yMS44NDMgLTI3LjA0MywtMTguNTU4IC0yOC43OTEsLTE1LjA5Qy0yOS45NTUsLTEyLjc4MyAtMzAuOTU5LC0xMC4zOTUgLTMxLjc5MiwtNy45MzhDLTMyLjYxMSwtNS41MTcgLTMzLjI2NCwtMy4wMjkgLTMzLjczNiwtMC40ODdDLTMzLjc0OCwtMC40MjcgLTMzLjcwMywtMC4zNyAtMzMuNjQzLC0wLjM2NkMtMzIuMjMyLC0wLjI3NiAtMzAuODE4LC0wLjIwMyAtMjkuMzk4LC0wLjE0NUMtMjcuOTQxLC0wLjA4NSAtMjYuNDc5LC0wLjA0MyAtMjUuMDEzLC0wLjAxOUMtMjQuNTg2LC0wLjAxIC0yNC4xNTksLTAuMDA0IC0yMy43MzEsMEMtMjMuMzAzLDAuMDA1IC0yMi44NzUsMC4wMDggLTIyLjQ0NiwwLjAwOUwtMjIuMDg2LDAuMDA5Qy0yMi4wMjUsMC4wMTEgLTIxLjk2NSwwLjAxMSAtMjEuOTA1LDAuMDEyTC0yMS43MjMsMC4wMTJDLTIwLjY3NSwwLjAxMiAtMTkuNjMsMC4wMDMgLTE4LjU4OCwtMC4wMTVDLTE3LjU0NiwtMC4wMzIgLTE2LjUwNywtMC4wNTkgLTE1LjQ3LC0wLjA5M0MtMTUuNDUyLC0wLjA5MyAtMTUuNDM1LC0wLjA5NCAtMTUuNDE4LC0wLjA5NUMtMTUuNDAxLC0wLjA5NSAtMTUuMzg0LC0wLjA5NiAtMTUuMzY4LC0wLjA5NkMtNS41MDIsLTAuNDI3IDQuMTQ4LC0xLjUyOCAxMy41MTEsLTMuMzM1QzIyLjgyOCwtNS4xMzMgMzEuODYxLC03LjYyOSA0MC41NDEsLTEwLjc2MUM0MC42MDUsLTEwLjc4NCA0MC42MjksLTEwLjg2NSA0MC41ODcsLTEwLjkxOUMzNS40NzgsLTE3LjY2NyAyOS40MzYsLTIzLjc4NCAyMi42MywtMjkuMTE3QzE1LjgsLTM0LjQ2OSA4LjIsLTM5LjAzMSAwLC00Mi42NDYiIHN0eWxlPSJmaWxsOnJnYigyMTIsMCwyOCk7ZmlsbC1ydWxlOm5vbnplcm87Ii8+CiAgICAgICAgICAgICAgICA8L2c+CiAgICAgICAgICAgIDwvZz4KICAgICAgICA8L2c+CiAgICA8L2c+Cjwvc3ZnPgo=" alt="Redbird" style="height:32px;width:auto;">
  </div></div>
  <div class="topbar-right">
- <div class="nav-tab active" id="tab-queue" onclick="switchTab('queue')">Work Queue</div>
- <div class="nav-tab" id="tab-accounts" onclick="switchTab('accounts')">Accounts</div>
+ <div class="nav-tab" id="tab-queue" onclick="switchTab('queue')">Work Queue</div>
+ <div class="nav-tab active" id="tab-accounts" onclick="switchTab('accounts')">Accounts</div>
     <div class="nav-tab" id="tab-contacts" onclick="switchTab('contacts')">Contacts</div>
     <div class="nav-tab" id="tab-opportunities" onclick="switchTab('opportunities')">Opportunities</div>
     <div class="nav-tab" id="tab-inventory" onclick="switchTab('inventory')">Inventory</div>
@@ -1844,69 +1413,17 @@ select option { background: var(--surface-2); }
 
 <div class="app no-sidebar">
  <!-- SIDEBAR -->
- <div class="sidebar" id="sidebar" style="display:none">
- <div class="sb-section">
- <div class="sb-label">Views</div>
- <div class="sb-item active" onclick="setNav(this,'all')"><span class="sb-icon sb-icon-all"></span>All Tasks<span class="sb-count" id="cnt-all">0</span></div>
- <div class="sb-item" onclick="setNav(this,'today')"><span class="sb-icon sb-icon-today"></span>Due Today<span class="sb-count" id="cnt-today">0</span></div>
- <div class="sb-item" onclick="setNav(this,'overdue')"><span class="sb-icon sb-icon-overdue"></span>Overdue<span class="sb-count" id="cnt-overdue">0</span></div>
- <div class="sb-item" onclick="setNav(this,'week')"><span class="sb-icon sb-icon-week"></span>This Week<span class="sb-count" id="cnt-week">0</span></div>
- <div class="sb-item" onclick="setNav(this,'month')"><span class="sb-icon sb-icon-month"></span>This Month<span class="sb-count" id="cnt-month">0</span></div>
- </div>
- <div class="sb-section">
- <div class="sb-label">Task Types</div>
- <div class="sb-item" onclick="setNav(this,'followup')"><span class="sb-icon" style="color:var(--green)">●</span>Follow-Ups<span class="sb-count" id="cnt-followup">0</span></div>
- <div class="sb-item" onclick="setNav(this,'maintenance')"><span class="sb-icon" style="color:var(--amber)">●</span>Maintenance<span class="sb-count" id="cnt-maintenance">0</span></div>
- </div>
- <div class="sb-section">
- <div class="sb-label">Summary</div>
- <div class="stat-mini"><span class="stat-mini-label">Total Tasks</span><span class="stat-mini-val" id="s-total">0</span></div>
- <div class="stat-mini"><span class="stat-mini-label">Completed</span><span class="stat-mini-val green" id="s-done">0</span></div>
- <div class="stat-mini"><span class="stat-mini-label">Overdue</span><span class="stat-mini-val red" id="s-overdue">0</span></div>
- <div class="stat-mini"><span class="stat-mini-label">Due This Week</span><span class="stat-mini-val amber" id="s-week">0</span></div>
- </div>
- <div class="sb-section" style="padding:0 16px 16px">
-   <button onclick="openSingleTaskModal()" style="width:100%;background:#fff;border:2px solid var(--text);border-radius:8px;padding:10px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;color:var(--text);margin-bottom:8px;letter-spacing:0.3px">+ Add Task</button>
-   <button onclick="openBulkTaskModal()" style="width:100%;background:var(--red);border:none;border-radius:8px;padding:10px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;color:#fff;letter-spacing:0.3px">&#9889; Bulk Task</button>
- </div>
- </div>
+ <div class="sidebar" id="sidebar" style="display:none"></div>
 
  <!-- MAIN CONTENT -->
  <div class="main" id="mainContent">
 
  <!-- ── QUEUE PAGE ── -->
- <div id="queuePage">
+ <div id="queuePage" style="display:none">
  <div class="page-hdr">
- <div><div class="page-title" id="pageTitle">WORK QUEUE</div><div class="page-sub" id="pageSub">All scheduled tasks</div></div>
- <div style="display:flex;gap:8px;align-items:center">
+ <div><div class="page-title">WORK QUEUE</div><div class="page-sub">Being rebuilt</div></div>
  </div>
- </div>
-
- <div class="controls">
- <div class="search-wrap"><input type="text" id="searchInput" placeholder="Search accounts or tasks…" oninput="renderActive()"></div>
- <div class="view-toggle">
- <button class="view-btn active" id="vbtn-list" onclick="setView('list')">Inbox</button>
- <button class="view-btn" id="vbtn-cal" onclick="setView('cal')">Calendar</button>
- </div>
- </div>
- <div id="calNav" class="cal-nav">
- <div id="calNavArrows" style="display:flex;align-items:center;gap:10px">
-  <div class="cal-nav-btn" onclick="changeMonth(-1)">◀</div>
-  <div class="cal-month-label" id="calMonthLabel"></div>
-  <div class="cal-nav-btn" onclick="changeMonth(1)">▶</div>
- </div>
- <button class="cal-today-btn" onclick="jumpToday()">Today</button>
- </div>
- <div id="calView">
-  <div class="cal-grid-wrap">
-    <div class="cal-day-headers" id="calDayHeaders"></div>
-    <div class="cal-grid" id="calGrid"></div>
-  </div>
-</div>
- <div id="weekView" style="display:none"></div>
-
- <!-- GMAIL-STYLE TWO-PANE INBOX -->
- <div class="list-view" id="listView"></div>
+ <div id="workQueueRoot"><div class="empty" style="padding:40px 0">The new Work Queue is under construction.</div></div>
  </div>
 
  <!-- ── ACCOUNTS LIST PAGE ── -->
@@ -3515,8 +3032,7 @@ setTimeout(function() {
 // User identity — initialized in DOMContentLoaded
 var CRM_USER = '';
 
-var currentNav='all', currentView='list', calYear=today.getFullYear(), calMonth=today.getMonth(), calDay=today.getDate();
-var filterPending=true, filterDone=true, backPage='queue';
+var backPage='accounts';
 
 // ── Inventory pipeline health (written hourly by the Apps Script inventory pipeline) ──
 // Shows a small pill next to the Projected subtitle: green = fresh, amber = warnings
@@ -4754,32 +4270,14 @@ window.addEventListener('popstate', function(e) {
     }
   } else {
     // Parse hash
-    var hash = (location.hash || '#queue').replace('#', '');
+    var hash = (location.hash || '#accounts').replace('#', '');
     if (hash.startsWith('account/')) {
       openAccount(decodeURIComponent(hash.replace('account/', '')), true);
     } else {
-      switchTab(hash || 'queue', true);
+      switchTab(hash || 'accounts', true);
     }
   }
 });
-function setView(v) {
-  currentView=v;
-  document.getElementById('vbtn-cal').classList.toggle('active',v==='cal');
-  var wbtn=document.getElementById('vbtn-week'); if(wbtn) wbtn.classList.toggle('active',v==='week');
-  document.getElementById('vbtn-list').classList.toggle('active',v==='list');
-  document.getElementById('calNav').style.display=(v==='cal'||v==='week')?'flex':'none';
-  document.getElementById('calNavArrows').style.display=(v==='cal'||v==='week')?'flex':'none';
-  document.getElementById('calView').style.display=v==='cal'?'block':'none';
-  var wv=document.getElementById('weekView'); if(wv) wv.style.display=v==='week'?'block':'none';
-  document.getElementById('listView').style.display=v==='list'?'block':'none';
-  renderActive();
-}
-
-function toggleFilter(type) {
-  if(type==='pending'){filterPending=!filterPending;document.getElementById('f-pending').classList.toggle('active',filterPending);}
-  if(type==='done'){filterDone=!filterDone;document.getElementById('f-done').classList.toggle('active',filterDone);}
-  renderActive();
-}
 
 function ensureTaskIds() {
   var maxId = 0;
@@ -4794,301 +4292,19 @@ function ensureTaskIds() {
   });
   window.NEXT_TASK_ID = nextId;
 }
-function renderActive() { ensureTaskIds(); if(currentView==='cal') renderCalendar(); else if(currentView==='week') renderWeek(); else renderList(); }
+// Work Queue is being rebuilt. The task engine (account-page tasks, auto follow-up/reorder tasks)
+// still calls renderActive() after it changes tasks, so it stays as the hook for the new queue.
+function renderActive() { ensureTaskIds(); if (typeof renderWorkQueue === 'function') renderWorkQueue(); }
 
 
-function renderWeek() {
-  // Get start of week (Sunday) for current calYear/calMonth/calDay
-  var anchor = new Date(calYear, calMonth, 1);
-  // Use today's date as anchor if same month, else first of month
-  var now = new Date(calYear, calMonth, calDay||1);
-  var dayOfWeek = now.getDay();
-  var weekStart = new Date(now); weekStart.setDate(now.getDate() - dayOfWeek);
-  var weekEnd = new Date(weekStart); weekEnd.setDate(weekStart.getDate() + 6);
-
-  // Update nav label
-  var opts = {month:'short',day:'numeric'};
-  document.getElementById('calMonthLabel').textContent =
-    weekStart.toLocaleDateString('en-US',opts).toUpperCase() + ' — ' +
-    weekEnd.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}).toUpperCase();
-
-  var filtered = getCalTasks();
-  var days = [];
-  for (var i=0; i<7; i++) {
-    var d = new Date(weekStart); d.setDate(weekStart.getDate()+i);
-    days.push(d);
-  }
-
-  var DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
-  var todayStr2 = localDateStr(today);
-
-  var headersHtml = days.map(function(d,i){
-    var ds = localDateStr(d);
-    var isToday = ds === todayStr2;
-    var label = DAYS[i] + ' ' + (d.getMonth()+1) + '/' + d.getDate();
-    return '<div class="week-day-header'+(isToday?' is-today':'')+'">' + label + '</div>';
-  }).join('');
-
-  var gridHtml = days.map(function(d){
-    var ds = localDateStr(d);
-    var isToday = ds === todayStr2;
-    var dayTasks = filtered.filter(function(t){ return t.dueDate===ds; });
-    var pills = dayTasks.length
-      ? dayTasks.map(function(t){
-          var cls = t.isOverdue ? 'pill-overdue' : 'pill-'+t.typeClass;
-          return '<div class="week-task-pill '+cls+'" onclick="openModal('+t.id+')" title="'+t.accountName+'">'
-            + '<strong>'+t.accountName+'</strong><br>'+t.taskName+'</div>';
-        }).join('')
-      : '<div class="week-empty">—</div>';
-    return '<div class="week-day'+(isToday?' today':'')+'">' + pills + '</div>';
-  }).join('');
-
-  document.getElementById('weekView').innerHTML =
-    '<div class="week-grid-wrap">'
-    + '<div class="week-day-headers">'+headersHtml+'</div>'
-    + '<div class="week-grid">'+gridHtml+'</div>'
-    + '</div>';
-}
 
 
-function drillDay(dateStr) {
-  var d = new Date(dateStr + 'T12:00');
-  var label = d.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
-  var isToday = dateStr === todayStr;
-  var isPast = dateStr < todayStr;
-  var dayTasks = tasks.filter(function(t){ return t.dueDate===dateStr; });
-  var pending = dayTasks.filter(function(t){ return !t.done; });
-  var completed = dayTasks.filter(function(t){ return t.done; });
-  var overdue = pending.filter(function(t){ return t.isOverdue; });
 
-  // Summary bar
-  var summary = '<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap">';
-  summary += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;flex:1;min-width:100px">'
-    + '<div style="font-size:22px;font-weight:700;font-family:\'Space Mono\',monospace">'+dayTasks.length+'</div>'
-    + '<div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px">Total Tasks</div></div>';
-  summary += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;flex:1;min-width:100px">'
-    + '<div style="font-size:22px;font-weight:700;color:var(--green);font-family:\'Space Mono\',monospace">'+completed.length+'</div>'
-    + '<div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px">Completed</div></div>';
-  if (overdue.length > 0) {
-    summary += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;flex:1;min-width:100px">'
-      + '<div style="font-size:22px;font-weight:700;color:var(--red);font-family:\'Space Mono\',monospace">'+overdue.length+'</div>'
-      + '<div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px">Overdue</div></div>';
-  }
-  // Unique accounts
-  var acctSet = {};
-  dayTasks.forEach(function(t){ acctSet[t.accountName] = true; });
-  var acctCount = Object.keys(acctSet).length;
-  summary += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 16px;flex:1;min-width:100px">'
-    + '<div style="font-size:22px;font-weight:700;font-family:\'Space Mono\',monospace">'+acctCount+'</div>'
-    + '<div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px">Accounts</div></div>';
-  summary += '</div>';
 
-  // Build task rows grouped by account
-  var byAcct = {};
-  dayTasks.forEach(function(t) {
-    if (!byAcct[t.accountName]) byAcct[t.accountName] = [];
-    byAcct[t.accountName].push(t);
-  });
 
-  var rows = '';
-  if (dayTasks.length === 0) {
-    rows = '<div class="empty">No tasks scheduled for this day.</div>';
-  } else {
-    Object.keys(byAcct).sort().forEach(function(acctName) {
-      var acctTasks = byAcct[acctName];
-      var acctPending = acctTasks.filter(function(t){return !t.done}).length;
-      var acctDone = acctTasks.filter(function(t){return t.done}).length;
 
-      rows += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:10px;overflow:hidden">';
-      // Account header
-      rows += '<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer" onclick="openAccount(\''+acctName.replace(/'/g,"\\'")+'\')">';
-      var initials = acctName.split(' ').map(function(w){return w[0]}).filter(Boolean).slice(0,2).join('').toUpperCase();
-      rows += '<div style="width:32px;height:32px;border-radius:8px;background:var(--red-light);color:var(--red);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">'+initials+'</div>';
-      rows += '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escH(acctName)+'</div></div>';
-      rows += '<div style="font-size:11px;color:var(--text-faint)">'
-        + (acctPending > 0 ? '<span style="color:var(--amber);font-weight:600">'+acctPending+' pending</span>' : '')
-        + (acctDone > 0 ? '<span style="color:var(--green);margin-left:6px">'+acctDone+' done</span>' : '')
-        + '</div>';
-      rows += '<span style="color:var(--text-faint);font-size:16px">›</span>';
-      rows += '</div>';
 
-      // Tasks for this account
-      acctTasks.forEach(function(t) {
-        var chipCls = (t.isOverdue&&!t.done) ? 'chip-overdue' : 'chip-'+t.typeClass;
-        rows += '<div class="task-card '+(t.done?'done':t.isOverdue?'overdue':t.typeClass)+'" style="border:none;border-bottom:1px solid var(--border);border-radius:0;margin:0" onclick="openModal('+t.id+')">'
-          + '<div class="task-check'+(t.done?' done-check':'')+'" onclick="event.stopPropagation();toggleTask('+t.id+');renderActive()">'+(t.done?'&#10003;':'')+'</div>'
-          + '<div class="task-info"><div class="task-name">'+escH(t.taskName)+'</div></div>'
-          + '<div class="task-meta"><span class="type-chip '+chipCls+'">'+escH(t.typeClass)+'</span></div>'
-          + '</div>';
-      });
-      rows += '</div>';
-    });
-  }
 
-  var drillEl = document.getElementById('calDrillView');
-  if (!drillEl) {
-    drillEl = document.createElement('div');
-    drillEl.id = 'calDrillView';
-    document.getElementById('calView').parentNode.insertBefore(drillEl, document.getElementById('calView').nextSibling);
-  }
-  drillEl.innerHTML = '<div class="page-hdr" style="margin-bottom:16px">'
-    + '<div><div class="page-title">'+(isToday?'TODAY — ':'')+label.toUpperCase()+'</div>'
-    + '<div class="page-sub">'+pending.length+' pending · '+completed.length+' completed · '+acctCount+' accounts</div></div>'
-    + '<button class="filter-btn" onclick="closeDrillDay()">&#8592; Back to Month</button>'
-    + '</div>'
-    + summary
-    + rows;
-  drillEl.style.display = 'block';
-  document.getElementById('calView').style.display = 'none';
-  var calNavArrows = document.getElementById('calNavArrows');
-  if (calNavArrows) calNavArrows.style.display = 'none';
-}
-
-function closeDrillDay() {
-  var drillEl = document.getElementById('calDrillView');
-  if (drillEl) drillEl.style.display = 'none';
-  document.getElementById('calView').style.display = 'block';
-  var calNavArrows = document.getElementById('calNavArrows');
-  if (calNavArrows) calNavArrows.style.display = 'flex';
-}
-
-function renderCalendar() {
-  // Calendar always shows ALL tasks — sidebar filter only affects list view and counts
-  var q = document.getElementById('searchInput') ? document.getElementById('searchInput').value.toLowerCase() : '';
-  var allTasks = tasks.filter(function(t) {
-    if (q && !t.accountName.toLowerCase().includes(q) && !t.taskName.toLowerCase().includes(q)) return false;
-    if (!filterPending && !t.done) return false;
-    if (!filterDone && t.done) return false;
-    return true;
-  });
-  var lbl=new Date(calYear,calMonth,1).toLocaleDateString('en-US',{month:'long',year:'numeric'}).toUpperCase();
-  document.getElementById('calMonthLabel').textContent=lbl;
-  var DAYS=['MON','TUE','WED','THU','FRI'];
-  document.getElementById('calDayHeaders').innerHTML=DAYS.map(function(d){return '<div class="cal-day-header">'+d+'</div>';}).join('');
-  var daysInMonth=new Date(calYear,calMonth+1,0).getDate();
-  var tbd={};
-  allTasks.forEach(function(t){if(!tbd[t.dueDate])tbd[t.dueDate]=[];tbd[t.dueDate].push(t);});
-
-  var cells='';
-
-  // Find the Monday on or before the 1st of the month
-  var first = new Date(calYear, calMonth, 1);
-  var firstDow = first.getDay(); // 0=Sun, 1=Mon...6=Sat
-  // Calculate offset to previous Monday
-  var mondayOffset = (firstDow === 0) ? -6 : 1 - firstDow; // days to subtract to get to Monday
-  var weekStart = new Date(calYear, calMonth, 1 + mondayOffset);
-
-  // Render weeks until we pass the end of the month
-  var done = false;
-  while (!done) {
-    for (var col = 0; col < 5; col++) {
-      var cellDate = new Date(weekStart.getTime() + (col * 86400000));
-      var cellMonth = cellDate.getMonth();
-      var cellDay = cellDate.getDate();
-      var isCurrentMonth = cellMonth === calMonth;
-
-      if (!isCurrentMonth && col === 0 && cellDate > first) {
-        // We've gone past the month — stop after this partial week if needed
-        // But still render this week's cells
-      }
-
-      var ds = cellDate.getFullYear()+'-'+String(cellMonth+1).padStart(2,'0')+'-'+String(cellDay).padStart(2,'0');
-      var isToday = ds === todayStr;
-
-      if (isCurrentMonth) {
-        var dt = tbd[ds]||[];
-        var pills = dt.slice(0,4).map(function(t){
-          var cls = t.isOverdue&&!t.done ? 'overdue' : t.typeClass;
-          return '<div class="cal-task-pill pill-'+cls+'" onclick="event.stopPropagation();openModal('+t.id+')">'+t.accountName+'</div>';
-        }).join('');
-        var more = dt.length > 4 ? '<div class="cal-more">+'+(dt.length-4)+' more</div>' : '';
-        cells += '<div class="cal-day'+(isToday?' today':'')+'" onclick="drillDay(\''+ds+'\')" style="cursor:pointer"><div class="cal-day-num">'+(isToday?'<span class="today-dot"></span>':'')+cellDay+'</div>'+pills+more+'</div>';
-      } else {
-        cells += '<div class="cal-day other-month"><div class="cal-day-num">'+cellDay+'</div></div>';
-      }
-    }
-
-    // Move to next week (skip Sat+Sun)
-    weekStart = new Date(weekStart.getTime() + (7 * 86400000));
-
-    // Stop if we've passed the last day of the month
-    if (weekStart.getMonth() > calMonth || (weekStart.getMonth() === 0 && calMonth === 11) || (weekStart.getFullYear() > calYear)) {
-      done = true;
-    }
-    // Also stop if the Monday is in the next month
-    if (weekStart.getMonth() !== calMonth && weekStart.getMonth() !== calMonth - 1) {
-      // Check if the previous week's Friday was still in this month
-      var lastFri = new Date(weekStart.getTime() - (3 * 86400000));
-      if (lastFri.getMonth() !== calMonth) done = true;
-    }
-  }
-
-  document.getElementById('calGrid').innerHTML=cells;
-}
-
-function changeMonth(dir) {
-  if(currentView==='week'){
-    var anchor=new Date(calYear,calMonth,calDay||today.getDate());
-    anchor.setDate(anchor.getDate()+(dir*7));
-    calYear=anchor.getFullYear(); calMonth=anchor.getMonth(); calDay=anchor.getDate();
-  } else {
-    calMonth+=dir;
-    if(calMonth>11){calMonth=0;calYear++;}
-    if(calMonth<0){calMonth=11;calYear--;}
-  }
-  renderActive();
-}
-
-function jumpToday(){
-  calYear=today.getFullYear();calMonth=today.getMonth();calDay=today.getDate();
-  // Close drill view if open
-  var drillEl=document.getElementById('calDrillView');
-  if(drillEl) drillEl.style.display='none';
-  // Make calView visible
-  var cv=document.getElementById('calView'); if(cv) cv.style.display='block';
-  var ca=document.getElementById('calNavArrows'); if(ca) ca.style.display='flex';
-  setView('list');
-}
-
-function getCalTasks() {
-  var q = document.getElementById('searchInput') ? document.getElementById('searchInput').value.toLowerCase() : '';
-  var wEnd = new Date(today); wEnd.setDate(today.getDate()+7);
-  var mEnd = new Date(today); mEnd.setDate(today.getDate()+30);
-  return tasks.filter(function(t) {
-    if(q && !t.accountName.toLowerCase().includes(q) && !t.taskName.toLowerCase().includes(q)) return false;
-    if(!filterPending && !t.done) return false;
-    if(!filterDone && t.done) return false;
-    var mn = true;
-    if(currentNav === 'today')        mn = t.dueDate === todayStr && !t.done;
-    else if(currentNav === 'overdue') mn = t.isOverdue && !t.done;
-    else if(currentNav === 'week')    mn = t.dueDate >= todayStr && t.dueDate <= localDateStr(wEnd) && !t.done;
-    else if(currentNav === 'month')   mn = t.dueDate >= todayStr && t.dueDate <= localDateStr(mEnd) && !t.done;
-    else if(currentNav === 'followup')    mn = t.typeClass === 'followup';
-    else if(currentNav === 'maintenance') mn = t.typeClass === 'maintenance';
-    else if(currentNav === 'vape')        mn = t.typeClass === 'vape';
-    return mn;
-  });
-}
-
-function getFiltered() {
-  var q=document.getElementById('searchInput')?document.getElementById('searchInput').value.toLowerCase():'';
-  var wEnd=new Date(today);wEnd.setDate(today.getDate()+7);
-  var mEnd=new Date(today);mEnd.setDate(today.getDate()+30);
-  return tasks.filter(function(t){
-    if(q&&!t.accountName.toLowerCase().includes(q)&&!t.taskName.toLowerCase().includes(q)) return false;
-    if(!filterPending&&!t.done) return false;
-    if(!filterDone&&t.done) return false;
-    var mn=true;
-    if(currentNav==='today')        mn=t.dueDate===todayStr&&!t.done;
-    else if(currentNav==='overdue') mn=t.isOverdue&&!t.done;
-    else if(currentNav==='week')    mn=t.dueDate>=todayStr&&t.dueDate<=localDateStr(wEnd)&&!t.done;
-    else if(currentNav==='month')   mn=t.dueDate>=todayStr&&t.dueDate<=localDateStr(mEnd)&&!t.done;
-    else if(currentNav==='followup')    mn=t.typeClass==='followup';
-    else if(currentNav==='maintenance') mn=t.typeClass==='maintenance';
-    else if(currentNav==='vape')        mn=t.typeClass==='vape';
-    return mn;
-  });
-}
 
 
 // ── COMPLETION NOTES + CLONING ──
@@ -5186,7 +4402,6 @@ function completeTaskWithNotes(taskId, notes, shouldClone, cloneDate) {
     } catch(e){}
   }
 
-  inboxSelectedDetail = null;
   updateCounts();
   renderActive();
 }
@@ -5232,640 +4447,14 @@ function loadCompletionNotes() {
 }
 
 
-// Bulk select state for inbox
-var inboxSelected = {}; // taskId -> true
 
-function inboxSelectedIds() {
-  return Object.keys(inboxSelected).map(function(id){return parseInt(id);});
-}
-function inboxClearSelection() {
-  inboxSelected = {};
-  renderActive();
-}
-function inboxSelectAll() {
-  var visible = getFiltered();
-  visible.forEach(function(t){ inboxSelected[t.id] = true; });
-  renderActive();
-}
-function inboxToggleRow(taskId, ev) {
-  if (ev) ev.stopPropagation();
-  if (inboxSelected[taskId]) delete inboxSelected[taskId];
-  else inboxSelected[taskId] = true;
-  renderActive();
-}
-function inboxBulkMarkDone() {
-  var ids = inboxSelectedIds();
-  if (!ids.length) return;
-  ids.forEach(function(id) {
-    var t = tasks.find(function(x){return x.id===id;});
-    if (t && !t.done) {
-      t.done = true;
-      var taskKey = (t.accountName+'|'+t.taskName+'|'+t.dueDate).toLowerCase();
-      _doneMap[taskKey] = true;
-      // Persist to sheet
-      if (typeof postTaskCompletion === 'function') {
-        postTaskCompletion(taskKey, t.accountName, t.taskName, t.dueDate, '', function(){});
-      }
-    }
-  });
-  if (typeof saveTaskState === 'function') saveTaskState();
-  else if (typeof persistDoneMap === 'function') persistDoneMap();
-  else { try { localStorage.setItem('rb_done_tasks', JSON.stringify(_doneMap)); } catch(e){} }
-  inboxSelected = {};
-  renderActive();
-}
-function inboxBulkMarkPending() {
-  var ids = inboxSelectedIds();
-  if (!ids.length) return;
-  ids.forEach(function(id) {
-    var t = tasks.find(function(x){return x.id===id;});
-    if (t && t.done) {
-      t.done = false;
-      var taskKey = (t.accountName+'|'+t.taskName+'|'+t.dueDate).toLowerCase();
-      delete _doneMap[taskKey];
-      // Remove from sheet
-      if (typeof deleteTaskCompletion === 'function') {
-        deleteTaskCompletion(taskKey, function(){});
-      }
-    }
-  });
-  try { localStorage.setItem('rb_done_tasks', JSON.stringify(_doneMap)); } catch(e){}
-  inboxSelected = {};
-  renderActive();
-}
 
-// Gmail-style state
-var inboxTab = 'feed'; // 'feed' (combined activity+tasks), 'tasks', 'done', 'activity'
-var inboxScope = 'today'; // 'today', 'week', 'all'
-var inboxSelectedDetail = null; // taskId or activityId for right pane
 
-function setInboxTab(tab) {
-  inboxTab = tab;
-  inboxSelectedDetail = null;
-  inboxSelected = {};
-  renderActive();
-}
 
-function setInboxScope(scope) {
-  inboxScope = scope;
-  inboxSelectedDetail = null;
-  renderActive();
-}
 
-function setInboxDetail(type, id) {
-  inboxSelectedDetail = { type: type, id: id };
-  renderActive();
-}
 
-function getScopedTasks() {
-  var wEnd = new Date(today); wEnd.setDate(today.getDate() + 7);
-  var wEndStr = localDateStr(wEnd);
-  var q = document.getElementById('searchInput') ? document.getElementById('searchInput').value.toLowerCase() : '';
 
-  return tasks.filter(function(t) {
-    if (q && !t.accountName.toLowerCase().includes(q) && !t.taskName.toLowerCase().includes(q)) return false;
 
-    // Apply type filter from sidebar (Follow-Ups / Maintenance / Vape Launch)
-    if (currentNav === 'followup' && t.typeClass !== 'followup') return false;
-    if (currentNav === 'maintenance' && t.typeClass !== 'maintenance') return false;
-    if (currentNav === 'vape' && t.typeClass !== 'vape') return false;
-
-    if (inboxTab === 'tasks') {
-      if (t.done) return false;
-      if (inboxScope === 'today') return t.dueDate <= todayStr; // today + overdue
-      if (inboxScope === 'week') return t.dueDate <= wEndStr;
-      return true;
-    } else {
-      // done tab — only completed tasks
-      return t.done;
-    }
-  });
-}
-
-function renderList() {
-  var container = document.getElementById('listView');
-
-  // Counts for sidebar tabs
-  var pendingCount = tasks.filter(function(t) { return !t.done; }).length;
-  var doneCount = tasks.filter(function(t) { return t.done; }).length;
-  var activityCount = (CRM_ACTIVITY || []).length;
-  // Feed count = pending tasks + recent activity (last 90 days), interleaved
-  var feedCount = pendingCount + Math.min(activityCount, 100);
-
-  // Sidebar - now the only sidebar on this page
-  var sidebar = '<div class="gmail-sidebar">'
-    + '<div class="gmail-sb-tab ' + (inboxTab === 'feed' ? 'active' : '') + '" onclick="setInboxTab(\'feed\')">'
-      + '<span>Feed</span><span class="gsb-count">' + feedCount + '</span>'
-    + '</div>'
-    + '<div class="gmail-sb-tab ' + (inboxTab === 'tasks' ? 'active' : '') + '" onclick="setInboxTab(\'tasks\')">'
-      + '<span>Tasks</span><span class="gsb-count">' + pendingCount + '</span>'
-    + '</div>'
-    + '<div class="gmail-sb-tab ' + (inboxTab === 'activity' ? 'active' : '') + '" onclick="setInboxTab(\'activity\')">'
-      + '<span>Activity</span><span class="gsb-count">' + activityCount + '</span>'
-    + '</div>'
-    + '<div class="gmail-sb-tab ' + (inboxTab === 'done' ? 'active' : '') + '" onclick="setInboxTab(\'done\')">'
-      + '<span>Done</span><span class="gsb-count">' + doneCount + '</span>'
-    + '</div>'
-    + '<div class="gmail-sb-divider"></div>'
-    + '<button onclick="openSingleTaskModal()" style="width:100%;background:#fff;border:2px solid var(--text);border-radius:8px;padding:10px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:\'DM Sans\',sans-serif;color:var(--text);margin-bottom:8px;letter-spacing:0.3px">+ Add Task</button>'
-    + '<button onclick="openBulkTaskModal()" style="width:100%;background:var(--red);border:none;border-radius:8px;padding:10px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:\'DM Sans\',sans-serif;color:#fff;letter-spacing:0.3px">Bulk Task</button>'
-    + '</div>';
-
-  // Build main pane based on tab
-  var mainContent = '';
-  if (inboxTab === 'feed') {
-    mainContent = renderFeedPane();
-  } else if (inboxTab === 'activity') {
-    mainContent = renderActivityPane();
-  } else {
-    mainContent = renderTasksPane();
-  }
-
-  container.innerHTML = '<div class="gmail-layout">' + sidebar + '<div class="gmail-main">' + mainContent + '</div></div>';
-}
-
-function renderTasksPane() {
-  var scoped = getScopedTasks();
-
-  // Scope buttons (only for tasks tab, not done)
-  var scopeBar = '';
-  if (inboxTab === 'tasks') {
-    scopeBar = '<div class="gmail-scope-bar">'
-      + '<button class="gmail-scope-btn ' + (inboxScope === 'today' ? 'active' : '') + '" onclick="setInboxScope(\'today\')">Today</button>'
-      + '<button class="gmail-scope-btn ' + (inboxScope === 'week' ? 'active' : '') + '" onclick="setInboxScope(\'week\')">This Week</button>'
-      + '<button class="gmail-scope-btn ' + (inboxScope === 'all' ? 'active' : '') + '" onclick="setInboxScope(\'all\')">All</button>'
-      + '<span class="gmail-scope-count">' + scoped.length + ' task' + (scoped.length !== 1 ? 's' : '') + '</span>'
-      + '</div>';
-  } else {
-    scopeBar = '<div class="gmail-scope-bar">'
-      + '<span class="gmail-scope-count">' + scoped.length + ' completed task' + (scoped.length !== 1 ? 's' : '') + '</span>'
-      + '</div>';
-  }
-
-  // Bulk action toolbar
-  var someSelected = inboxSelectedIds().length > 0;
-  var selCount = inboxSelectedIds().length;
-  var allSelected = scoped.length > 0 && scoped.every(function(t) { return inboxSelected[t.id]; });
-
-  var toolbar = '<div class="inbox-toolbar">'
-    + '<input type="checkbox" class="ib-check" ' + (allSelected ? 'checked' : '') + ' onchange="this.checked ? inboxSelectAll() : inboxClearSelection()" title="Select all">'
-    + (someSelected
-        ? (inboxTab === 'tasks'
-            ? '<button class="ib-action primary" onclick="inboxBulkMarkDone()">✓ Mark ' + selCount + ' Done</button>'
-            : '<button class="ib-action" onclick="inboxBulkMarkPending()">↺ Move ' + selCount + ' to Tasks</button>')
-          + '<button class="ib-action" onclick="inboxClearSelection()">✕ Clear</button>'
-        : '<button class="ib-action" disabled>Select to bulk action</button>'
-      )
-    + '<span class="ib-count">' + scoped.length + ' item' + (scoped.length !== 1 ? 's' : '') + '</span>'
-    + '</div>';
-
-  // Build list rows
-  if (!scoped.length) {
-    var listEmpty = '<div class="gmail-list"><div class="inbox-empty"><div class="ie-icon">' + (inboxTab === 'done' ? '✓' : '📭') + '</div>'
-      + (inboxTab === 'done' ? 'No completed tasks yet.' : 'No tasks in this scope.') + '</div></div>';
-    return scopeBar + toolbar + '<div class="gmail-content">' + listEmpty + renderDetailPane() + '</div>';
-  }
-
-  // Group by date for tasks tab; flat list for done tab
-  var listHtml = '';
-  if (inboxTab === 'tasks') {
-    var byDate = {};
-    scoped.forEach(function(t) { if (!byDate[t.dueDate]) byDate[t.dueDate] = []; byDate[t.dueDate].push(t); });
-    var dates = Object.keys(byDate).sort();
-    listHtml = dates.map(function(ds) {
-      var dt = new Date(ds + 'T12:00');
-      var isToday = ds === todayStr, isPast = ds < todayStr;
-      var lbl = isToday ? 'TODAY · ' + dt.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})
-              : isPast ? 'OVERDUE · ' + dt.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})
-              : dt.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}).toUpperCase();
-      var hdrClass = isToday ? 'is-today' : isPast ? 'is-overdue' : '';
-      return '<div class="inbox-section-hdr ' + hdrClass + '">' + lbl + ' · ' + byDate[ds].length + '</div>'
-        + byDate[ds].map(function(t) { return renderInboxRow(t, isToday, isPast); }).join('');
-    }).join('');
-  } else {
-    // Done tab — sort by completion date (or due date, since we don't track completion)
-    scoped.sort(function(a, b) { return (b.dueDate || '').localeCompare(a.dueDate || ''); });
-    listHtml = scoped.map(function(t) {
-      var dt = new Date(t.dueDate + 'T12:00');
-      var isToday = t.dueDate === todayStr, isPast = t.dueDate < todayStr;
-      return renderInboxRow(t, isToday, isPast);
-    }).join('');
-  }
-
-  var list = '<div class="gmail-list">' + listHtml + '</div>';
-  return scopeBar + toolbar + '<div class="gmail-content">' + list + renderDetailPane() + '</div>';
-}
-
-function renderInboxRow(t, isToday, isPast) {
-  var rowClass = t.isOverdue && !t.done ? 'overdue' : (t.typeClass || 'maintenance');
-  var chipClass = t.isOverdue && !t.done ? 'overdue' : t.typeClass;
-  var chipLabel = t.isOverdue && !t.done ? 'Overdue' : t.typeClass === 'vape' ? 'Vape' : t.typeClass === 'followup' ? 'Follow-Up' : 'Maintenance';
-  var dt = new Date(t.dueDate + 'T12:00');
-  var dateClass = isToday ? 'is-today' : (isPast ? 'is-overdue' : '');
-  var dateLabel = isToday ? 'Today' : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  var isSelected = !!inboxSelected[t.id];
-  var isActive = inboxSelectedDetail && inboxSelectedDetail.type === 'task' && inboxSelectedDetail.id === t.id;
-
-  return '<div class="inbox-row ' + rowClass + (t.done ? ' done' : '') + (isSelected ? ' selected' : '') + (isActive ? ' active-detail' : '') + '" onclick="setInboxDetail(\'task\', ' + t.id + ')">'
-    + '<input type="checkbox" class="ib-row-check" ' + (isSelected ? 'checked' : '') + ' onclick="event.stopPropagation();" onchange="inboxToggleRow(' + t.id + ', event)">'
-    + '<button class="ib-done-toggle ' + (t.done ? 'done' : '') + '" onclick="event.stopPropagation();toggleTask(' + t.id + ');renderActive()" title="' + (t.done ? 'Mark pending' : 'Mark done') + '">' + (t.done ? '✓' : '✓') + '</button>'
-    + '<span class="ib-account" title="' + escH(t.accountName) + '">' + escH(t.accountName) + '</span>'
-    + '<span class="ib-task" title="' + escH(t.taskName) + '">' + escH(t.taskName) + (t.done && t.completionNotes ? ' <span style="color:var(--text-faint);font-weight:400"> &mdash; ' + escH(t.completionNotes.slice(0, 80)) + (t.completionNotes.length > 80 ? '...' : '') + '</span>' : '') + '</span>'
-    + '<span class="ib-chip ' + chipClass + '">' + chipLabel + '</span>'
-    + '<span class="ib-date ' + dateClass + '">' + dateLabel + '</span>'
-    + '</div>';
-}
-
-// Compact account-stats line shown inline on every Feed/Task/Activity row.
-// Pulls rank, revenue, trend, last order from ACCT_KPIS so each row carries
-// real account context — not just an account name.
-function _wqAccountStatsLine(accountName) {
-  if (!accountName) return '';
-  var kpi = (typeof ACCT_KPIS !== 'undefined' && ACCT_KPIS[accountName]) || null;
-  if (!kpi) return '';
-  var parts = [];
-  if (kpi.rank > 0) parts.push('<span style="color:var(--text-faint);font-family:\'Space Mono\',monospace;font-size:10px">#'+kpi.rank+'</span>');
-  if (kpi.rev200 > 0) {
-    var rev = kpi.rev200 >= 1000 ? '$'+Math.round(kpi.rev200/1000)+'k' : '$'+Math.round(kpi.rev200);
-    parts.push('<span style="color:var(--green);font-weight:600;font-size:10.5px;font-family:\'Space Mono\',monospace">'+rev+'</span>');
-  }
-  if (kpi.pctChange != null) {
-    var pct = Math.round(kpi.pctChange);
-    var icon = pct > 0 ? '▲' : pct < 0 ? '▼' : '◆';
-    var color = pct > 10 ? 'var(--green)' : pct < -10 ? '#DC2626' : 'var(--text-faint)';
-    parts.push('<span style="color:'+color+';font-size:10px;font-weight:600">'+icon+' '+(pct>0?'+':'')+pct+'%</span>');
-  }
-  if (kpi.lastOrder) {
-    var lo = String(kpi.lastOrder);
-    var dt = new Date(lo + 'T12:00');
-    if (!isNaN(dt)) {
-      var days = Math.round((Date.now() - dt.getTime()) / 86400000);
-      var loLabel = days < 1 ? 'today' : days < 30 ? days + 'd ago' : days < 365 ? Math.round(days/30) + 'mo ago' : Math.round(days/365) + 'y ago';
-      parts.push('<span style="color:var(--text-muted);font-size:10px">last: '+loLabel+'</span>');
-    }
-  }
-  if (!parts.length) return '';
-  return '<div style="display:flex;gap:10px;align-items:center;margin-top:2px;flex-wrap:wrap">' + parts.join('<span style="color:var(--text-faint)">·</span>') + '</div>';
-}
-
-// Build a small "account snapshot" card for the detail pane right rail. Shows
-// up underneath the selected task/activity detail so you have account context
-// without leaving the Work Queue.
-function _wqAccountSnapshot(accountName) {
-  if (!accountName) return '';
-  var a = (typeof ACCOUNT_DATA !== 'undefined') ? ACCOUNT_DATA[accountName] : null;
-  if (!a) return '';
-  var kpi = (typeof ACCT_KPIS !== 'undefined' && ACCT_KPIS[accountName]) || {};
-
-  var stats = [];
-  if (kpi.rank > 0) stats.push({k:'RANK', v:'#'+kpi.rank});
-  if (kpi.rev200 > 0) stats.push({k:'200D REV', v:'$'+Math.round(kpi.rev200).toLocaleString()});
-  if (kpi.pctChange != null) {
-    var pct = Math.round(kpi.pctChange);
-    stats.push({k:'TREND', v:(pct>0?'+':'')+pct+'%', color: pct>10?'var(--green)':pct<-10?'#DC2626':'var(--text-muted)'});
-  }
-  if (kpi.lastOrder) stats.push({k:'LAST ORDER', v:kpi.lastOrder});
-
-  var statBlocks = stats.map(function(s){
-    return '<div style="text-align:left;flex:1;min-width:70px"><div style="font-size:9px;font-weight:700;letter-spacing:0.8px;color:var(--text-faint);font-family:\'Space Mono\',monospace">'+s.k+'</div><div style="font-size:13px;font-weight:700;margin-top:2px;color:'+(s.color||'var(--text)')+'">'+s.v+'</div></div>';
-  }).join('');
-
-  var addr = [a.address, a.city, a.state].filter(Boolean).join(', ');
-  var contacts = (a.contacts || []).slice(0, 3);
-  var contactRows = contacts.length ? contacts.map(function(c){
-    return '<div style="font-size:11.5px;color:var(--text-muted);margin-top:3px"><span style="font-weight:600;color:var(--text)">'+escH(c.name||'—')+'</span>'
-      + (c.title ? ' <span style="color:var(--text-faint)">· '+escH(c.title)+'</span>' : '')
-      + (c.email ? '<br><span style="font-size:10.5px;color:var(--text-faint);font-family:\'Space Mono\',monospace">'+escH(c.email)+'</span>' : '')
-      + '</div>';
-  }).join('') : '<div style="font-size:11px;color:var(--text-faint);font-style:italic">No contacts on file</div>';
-
-  // Recent activity for this account (last 5)
-  var acctAct = (CRM_ACTIVITY||[]).filter(function(e){return e.account===accountName;}).slice(0,5);
-  var actRows = acctAct.length ? acctAct.map(function(e){
-    var when = e.date || '';
-    try { var d = new Date(when); if (!isNaN(d)) when = d.toLocaleDateString('en-US',{month:'short',day:'numeric'}); } catch(_){}
-    return '<div style="font-size:11px;padding:4px 0;border-top:1px dashed var(--border)">'
-      + '<span style="font-weight:600;text-transform:uppercase;font-size:9px;letter-spacing:0.4px;color:var(--text-faint);font-family:\'Space Mono\',monospace">'+escH(e.type||'note')+'</span> '
-      + '<span style="color:var(--text-faint);font-size:10px">'+escH(when)+'</span>'
-      + (e.notes ? '<div style="color:var(--text);margin-top:2px;line-height:1.4">'+escH(e.notes).slice(0,140)+(e.notes.length>140?'…':'')+'</div>' : '')
-      + '</div>';
-  }).join('') : '<div style="font-size:11px;color:var(--text-faint);font-style:italic;margin-top:6px">No prior activity</div>';
-
-  // Open tasks for this account
-  var openTasksCount = (tasks||[]).filter(function(t){return t.accountName===accountName && !t.done;}).length;
-  var openTasksNote = openTasksCount > 0
-    ? '<span style="background:var(--red);color:#fff;padding:1px 7px;border-radius:9px;font-size:9.5px;font-weight:700;margin-left:6px">'+openTasksCount+' open</span>'
-    : '';
-
-  var safeAcct = accountName.replace(/'/g,"\\'");
-
-  return '<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px">'
-    + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">'
-      + '<div style="font-size:9px;letter-spacing:1px;font-weight:700;color:var(--text-faint);font-family:\'Space Mono\',monospace">ACCOUNT SNAPSHOT</div>'
-      + '<button onclick="openAccount(\''+safeAcct+'\')" style="background:var(--text);color:#fff;border:none;border-radius:6px;padding:5px 11px;font-size:10.5px;font-weight:700;cursor:pointer;letter-spacing:0.5px">OPEN ACCOUNT →</button>'
-    + '</div>'
-    + (stats.length ? '<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">'+statBlocks+'</div>' : '')
-    + (addr ? '<div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px">'+escH(addr)+'</div>' : '')
-    + '<div style="margin-bottom:10px"><div style="font-size:9.5px;font-weight:700;letter-spacing:0.8px;color:var(--text-faint);font-family:\'Space Mono\',monospace;margin-bottom:4px">CONTACTS</div>'+contactRows+'</div>'
-    + '<div><div style="font-size:9.5px;font-weight:700;letter-spacing:0.8px;color:var(--text-faint);font-family:\'Space Mono\',monospace;margin-bottom:4px">RECENT ACTIVITY '+openTasksNote+'</div>'+actRows+'</div>'
-    + '</div>';
-}
-
-// ── FEED PANE — interleaved tasks + activity for the selected scope ──
-// This is the new default landing view on Work Queue. Combines pending tasks
-// with recent activity into a single time-ordered stream so the Work Queue
-// shows what's happening (activity) AND what needs doing (tasks) side-by-side.
-function renderFeedPane() {
-  var wEnd = new Date(today); wEnd.setDate(today.getDate() + 7);
-  var wEndStr = localDateStr(wEnd);
-  var q = document.getElementById('searchInput') ? document.getElementById('searchInput').value.toLowerCase() : '';
-
-  // Filter & assemble entries — each gets a date for unified sorting.
-  var entries = [];
-
-  // Pending tasks (scoped)
-  (tasks || []).forEach(function(t) {
-    if (t.done) return;
-    if (q && !t.accountName.toLowerCase().includes(q) && !t.taskName.toLowerCase().includes(q)) return;
-    if (inboxScope === 'today' && t.dueDate > todayStr) return;
-    if (inboxScope === 'week' && t.dueDate > wEndStr) return;
-    entries.push({ kind: 'task', date: t.dueDate, item: t, sortKey: t.dueDate + ' 23:59' });
-  });
-
-  // Recent activity (last 90 days)
-  var d90Ago = new Date(); d90Ago.setDate(d90Ago.getDate() - 90);
-  var d90Str = d90Ago.toISOString().slice(0,10);
-  (CRM_ACTIVITY || []).forEach(function(e) {
-    var when = e.date || e.timestamp || '';
-    if (!when) return;
-    var dateOnly = String(when).slice(0,10);
-    if (inboxScope === 'today' && dateOnly < todayStr) return;
-    if (inboxScope === 'week' && dateOnly < d90Str.slice(0,10) && dateOnly < todayStr) {} // keep activity for week
-    if (dateOnly < d90Str) return;
-    if (q && !(e.account || '').toLowerCase().includes(q) && !(e.notes || '').toLowerCase().includes(q)) return;
-    entries.push({ kind: 'activity', date: dateOnly, item: e, sortKey: String(when) });
-  });
-
-  // Sort: most recent first (overdue tasks naturally float because their date is in the past)
-  entries.sort(function(a, b) {
-    // Overdue tasks always at top
-    var aOver = a.kind === 'task' && a.item.dueDate < todayStr;
-    var bOver = b.kind === 'task' && b.item.dueDate < todayStr;
-    if (aOver !== bOver) return aOver ? -1 : 1;
-    return b.sortKey.localeCompare(a.sortKey);
-  });
-
-  var scopeBar = '<div class="gmail-scope-bar">'
-    + '<button class="gmail-scope-btn ' + (inboxScope === 'today' ? 'active' : '') + '" onclick="setInboxScope(\'today\')">Today</button>'
-    + '<button class="gmail-scope-btn ' + (inboxScope === 'week' ? 'active' : '') + '" onclick="setInboxScope(\'week\')">This Week</button>'
-    + '<button class="gmail-scope-btn ' + (inboxScope === 'all' ? 'active' : '') + '" onclick="setInboxScope(\'all\')">All</button>'
-    + '<span class="gmail-scope-count">' + entries.length + ' item' + (entries.length !== 1 ? 's' : '') + '</span>'
-    + '</div>';
-
-  if (!entries.length) {
-    var empty = '<div class="gmail-list"><div class="inbox-empty">No tasks or activity for this scope.</div></div>';
-    return scopeBar + '<div class="gmail-content">' + empty + renderDetailPane() + '</div>';
-  }
-
-  var rows = entries.map(function(en) {
-    if (en.kind === 'task') {
-      return _wqRenderTaskRow(en.item);
-    }
-    return _wqRenderActivityRow(en.item, en);
-  }).join('');
-
-  var list = '<div class="gmail-list">' + rows + '</div>';
-  return scopeBar + '<div class="gmail-content">' + list + renderDetailPane() + '</div>';
-}
-
-// Shared row renderers used by Feed pane. Single-row format with account name,
-// stats sub-line, type chip, and date — denser than the old plain layout.
-function _wqRenderTaskRow(t) {
-  var isActive = inboxSelectedDetail && inboxSelectedDetail.type === 'task' && inboxSelectedDetail.id === t.id;
-  var typeChipClass = t.isOverdue && !t.done ? 'overdue' : t.typeClass;
-  var typeLabel = t.isOverdue && !t.done ? 'OVERDUE' : (t.typeClass === 'vape' ? 'VAPE' : t.typeClass === 'followup' ? 'FOLLOW-UP' : 'MAINT');
-  var dateLabel = t.dueDate;
-  try {
-    var d = new Date(t.dueDate + 'T12:00');
-    if (!isNaN(d)) dateLabel = d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
-  } catch(_){}
-
-  return '<div class="inbox-row ' + (t.isOverdue && !t.done ? 'overdue' : t.typeClass) + (isActive ? ' active-detail' : '') + '" onclick="setInboxDetail(\'task\', ' + t.id + ')" style="align-items:flex-start;padding:9px 12px">'
-    + '<input type="checkbox" class="ib-check" ' + (inboxSelected[t.id] ? 'checked' : '') + ' onclick="event.stopPropagation()" onchange="inboxToggleOne(' + t.id + ')">'
-    + '<span style="width:8px;flex-shrink:0"></span>'
-    + '<div style="flex:1;min-width:0">'
-      + '<div style="display:flex;align-items:center;gap:8px">'
-        + '<span class="ib-account" style="font-weight:700">' + escH(t.accountName) + '</span>'
-        + '<span class="ib-task" style="color:var(--text-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escH(t.taskName) + '</span>'
-      + '</div>'
-      + _wqAccountStatsLine(t.accountName)
-    + '</div>'
-    + '<span class="ib-chip ' + typeChipClass + '" style="flex-shrink:0">' + typeLabel + '</span>'
-    + '<span class="ib-date" style="flex-shrink:0">' + escH(dateLabel) + '</span>'
-    + '</div>';
-}
-
-function _wqRenderActivityRow(e, ctx) {
-  var idx = (CRM_ACTIVITY || []).indexOf(e);
-  var type = (e.type || 'visit').toLowerCase();
-  var typeClassMap = { visit: 'maintenance', call: 'followup', email: 'vape', meeting: 'overdue', order: 'followup', note: 'maintenance' };
-  var typeClass = typeClassMap[type] || 'maintenance';
-  var isActive = inboxSelectedDetail && inboxSelectedDetail.type === 'activity' && inboxSelectedDetail.id === idx;
-  var when = e.date || e.timestamp || '';
-  try {
-    var d = new Date(when);
-    if (!isNaN(d)) {
-      var diff = Math.round((Date.now() - d.getTime()) / 60000);
-      if (diff < 60) when = diff + 'm';
-      else if (diff < 1440) when = Math.floor(diff/60) + 'h';
-      else if (diff < 10080) when = Math.floor(diff/1440) + 'd';
-      else when = d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
-    }
-  } catch(_){}
-
-  return '<div class="inbox-row done ' + typeClass + (isActive ? ' active-detail' : '') + '" onclick="setInboxDetail(\'activity\', ' + idx + ')" style="align-items:flex-start;padding:9px 12px">'
-    + '<span style="width:18px;flex-shrink:0"></span>'
-    + '<span style="width:8px;flex-shrink:0"></span>'
-    + '<div style="flex:1;min-width:0">'
-      + '<div style="display:flex;align-items:center;gap:8px">'
-        + '<span class="ib-account" style="font-weight:700">' + escH(e.account || '—') + '</span>'
-        + '<span class="ib-task" style="color:var(--text-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (e.notes ? escH(e.notes) : '<span style="color:var(--text-faint)">' + escH(type) + ' logged</span>') + '</span>'
-      + '</div>'
-      + _wqAccountStatsLine(e.account)
-    + '</div>'
-    + '<span class="ib-chip ' + typeClass + '" style="flex-shrink:0">' + escH(type.toUpperCase()) + '</span>'
-    + '<span class="ib-date" style="flex-shrink:0">' + escH(when) + '</span>'
-    + '</div>';
-}
-
-function renderActivityPane() {
-  var entries = (CRM_ACTIVITY || []).slice(0, 100);
-  var q = document.getElementById('searchInput') ? document.getElementById('searchInput').value.toLowerCase() : '';
-  if (q) {
-    entries = entries.filter(function(e) {
-      return (e.account || '').toLowerCase().includes(q) || (e.notes || '').toLowerCase().includes(q);
-    });
-  }
-
-  var scopeBar = '<div class="gmail-scope-bar">'
-    + '<span class="gmail-scope-count">' + entries.length + ' activit' + (entries.length !== 1 ? 'ies' : 'y') + '</span>'
-    + '</div>';
-
-  if (!entries.length) {
-    var listEmpty = '<div class="gmail-list"><div class="inbox-empty">No recent activity</div></div>';
-    return scopeBar + '<div class="gmail-content">' + listEmpty + renderDetailPane() + '</div>';
-  }
-
-  var rows = entries.map(function(e, idx) {
-    var type = (e.type || 'visit').toLowerCase();
-    var typeClassMap = { visit: 'maintenance', call: 'followup', email: 'vape', meeting: 'overdue', order: 'followup' };
-    var typeClass = typeClassMap[type] || 'maintenance';
-    var account = e.account || '';
-    var notes = e.notes || '';
-    var timeAgo = e.date || e.timestamp || '';
-    if (timeAgo) {
-      try {
-        var d = new Date(timeAgo);
-        if (!isNaN(d)) {
-          var diff = Math.round((Date.now() - d.getTime()) / 60000);
-          if (diff < 1) timeAgo = 'just now';
-          else if (diff < 60) timeAgo = diff + 'm';
-          else if (diff < 1440) timeAgo = Math.floor(diff / 60) + 'h';
-          else if (diff < 10080) timeAgo = Math.floor(diff / 1440) + 'd';
-          else timeAgo = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-        }
-      } catch (err) {}
-    }
-    var isActive = inboxSelectedDetail && inboxSelectedDetail.type === 'activity' && inboxSelectedDetail.id === idx;
-
-    return '<div class="inbox-row done ' + typeClass + (isActive ? ' active-detail' : '') + '" onclick="setInboxDetail(\'activity\', ' + idx + ')">'
-      + '<span style="width:16px;flex-shrink:0"></span>'
-      + '<span style="width:18px;flex-shrink:0"></span>'
-      + '<span class="ib-account" title="' + escH(account) + '">' + escH(account) + '</span>'
-      + '<span class="ib-task">' + (notes ? escH(notes) : '<span style="color:var(--text-faint)">' + escH(type) + ' logged</span>') + '</span>'
-      + '<span class="ib-chip ' + typeClass + '">' + escH(type) + '</span>'
-      + '<span class="ib-date">' + escH(timeAgo) + '</span>'
-      + '</div>';
-  }).join('');
-
-  var list = '<div class="gmail-list">' + rows + '</div>';
-  return scopeBar + '<div class="gmail-content">' + list + renderDetailPane() + '</div>';
-}
-
-function renderDetailPane() {
-  if (!inboxSelectedDetail) {
-    return '<div class="gmail-detail"><div class="gmail-detail-empty">'
-      + ''
-      + 'Select an item to see details'
-      + '</div></div>';
-  }
-
-  if (inboxSelectedDetail.type === 'task') {
-    var t = tasks.find(function(x) { return x.id === inboxSelectedDetail.id; });
-    if (!t) return '<div class="gmail-detail"><div class="gmail-detail-empty">Task not found</div></div>';
-    var dt = new Date(t.dueDate + 'T12:00');
-    var od = t.isOverdue && !t.done ? Math.round((new Date() - dt) / 86400000) : 0;
-    var typeLabel = t.isOverdue && !t.done ? 'OVERDUE' : t.typeClass === 'vape' ? 'VAPE LAUNCH' : t.typeClass === 'followup' ? 'FOLLOW-UP' : 'MAINTENANCE';
-    var typeChipClass = t.isOverdue && !t.done ? 'overdue' : t.typeClass;
-    var safeAcct = t.accountName.replace(/'/g, "\\'");
-
-    var completionForm = '';
-    if (!t.done) {
-      var defaultDate = nextMonthStr(t.dueDate);
-      completionForm = '<div style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:12px">'
-        + '<div style="font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--text-faint);font-family:\'Space Mono\',monospace;margin-bottom:8px">COMPLETE TASK</div>'
-        + '<textarea id="completeNotes-' + t.id + '" placeholder="What was done? (notes)..." style="width:100%;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px;box-sizing:border-box;resize:vertical;min-height:60px;font-family:inherit;margin-bottom:8px"></textarea>'
-        + '<label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-bottom:8px">'
-          + '<input type="checkbox" id="cloneTask-' + t.id + '" checked onchange="document.getElementById(\'cloneDateRow-' + t.id + '\').style.display=this.checked?\'flex\':\'none\'" style="accent-color:var(--red)">'
-          + '<span>Clone for next time</span>'
-        + '</label>'
-        + '<div id="cloneDateRow-' + t.id + '" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12px">'
-          + '<span style="color:var(--text-muted)">Next due:</span>'
-          + '<input type="date" id="cloneDate-' + t.id + '" value="' + defaultDate + '" style="border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-size:12px;font-family:inherit">'
-        + '</div>'
-        + '<button class="primary" onclick="submitCompleteWithNotes(' + t.id + ')" style="width:100%;background:var(--red);color:#fff;border:none;border-radius:6px;padding:9px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit">Mark Done</button>'
-      + '</div>';
-    }
-
-    var completedBlock = '';
-    if (t.done && t.completionNotes) {
-      completedBlock = '<div style="background:#EAF3DE;border:1px solid #c8e0a0;border-radius:8px;padding:12px;margin-top:12px">'
-        + '<div style="font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--green);font-family:\'Space Mono\',monospace;margin-bottom:6px">COMPLETED NOTES</div>'
-        + '<div style="font-size:12px;color:var(--text);white-space:pre-wrap;line-height:1.5">' + escH(t.completionNotes) + '</div>'
-        + (t.completedBy || t.completedAt ? '<div style="font-size:10px;color:var(--text-faint);margin-top:6px;font-family:\'Space Mono\',monospace">By ' + escH(t.completedBy || 'unknown') + (t.completedAt ? ' · ' + escH(t.completedAt) : '') + '</div>' : '')
-      + '</div>';
-    }
-
-    return '<div class="gmail-detail">'
-      + '<div class="gmail-detail-hdr">'
-        + '<span class="ib-chip ' + typeChipClass + '">' + typeLabel + '</span>'
-        + '<div class="gmail-detail-account" onclick="openAccount(\'' + safeAcct + '\')">' + escH(t.accountName) + '</div>'
-        + '<div class="gmail-detail-task">' + escH(t.taskName) + '</div>'
-      + '</div>'
-      + '<div class="gmail-detail-row"><div class="gd-label">Due Date</div><div class="gd-value' + (t.isOverdue && !t.done ? ' is-overdue" style="color:var(--red)' : '') + '">' + dt.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + '</div></div>'
-      + (od > 0 ? '<div class="gmail-detail-row"><div class="gd-label">Overdue By</div><div class="gd-value" style="color:var(--red);font-weight:700">' + od + ' day' + (od !== 1 ? 's' : '') + '</div></div>' : '')
-      + '<div class="gmail-detail-row"><div class="gd-label">Status</div><div class="gd-value">' + (t.done ? '<span style="color:var(--green);font-weight:700">Completed</span>' : '<span style="color:var(--amber);font-weight:700">Pending</span>') + '</div></div>'
-      + (t.notes ? '<div class="gmail-detail-row"><div class="gd-label">Notes</div><div class="gd-value">' + escH(t.notes) + '</div></div>' : '')
-      + completedBlock
-      + completionForm
-      + '<div class="gmail-detail-actions" style="margin-top:12px">'
-        + (t.done
-            ? '<button onclick="toggleTask(' + t.id + ');renderActive()">Mark Pending</button>'
-            : '')
-        + '<button onclick="openAccount(\'' + safeAcct + '\')">View Account</button>'
-      + '</div>'
-      + _wqAccountSnapshot(t.accountName)
-    + '</div>';
-  }
-
-  if (inboxSelectedDetail.type === 'activity') {
-    var e = (CRM_ACTIVITY || [])[inboxSelectedDetail.id];
-    if (!e) return '<div class="gmail-detail"><div class="gmail-detail-empty">Activity not found</div></div>';
-    var type = (e.type || 'visit').toLowerCase();
-    var typeClassMap = { visit: 'maintenance', call: 'followup', email: 'vape', meeting: 'overdue', order: 'followup' };
-    var typeClass = typeClassMap[type] || 'maintenance';
-    var fullDate = '';
-    var ts = e.date || e.timestamp || '';
-    try { var d = new Date(ts); if (!isNaN(d)) fullDate = d.toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch(err){}
-
-    return '<div class="gmail-detail">'
-      + '<div class="gmail-detail-hdr">'
-        + '<span class="ib-chip ' + typeClass + '">' + escH(type.toUpperCase()) + '</span>'
-        + '<div class="gmail-detail-account" onclick="openAccount(\'' + (e.account || '').replace(/'/g, "\\'") + '\')">' + escH(e.account || '') + '</div>'
-      + '</div>'
-      + '<div class="gmail-detail-row"><div class="gd-label">Date</div><div class="gd-value">' + escH(fullDate || ts) + '</div></div>'
-      + (e.user ? '<div class="gmail-detail-row"><div class="gd-label">By</div><div class="gd-value">' + escH(e.user) + '</div></div>' : '')
-      + '<div class="gmail-detail-row"><div class="gd-label">Notes</div><div class="gd-value" style="white-space:pre-wrap">' + escH(e.notes || '(no notes)') + '</div></div>'
-      + '<div class="gmail-detail-actions">'
-        + '<button onclick="openAccount(\'' + (e.account || '').replace(/'/g, "\\'") + '\')">View Account →</button>'
-      + '</div>'
-      + _wqAccountSnapshot(e.account)
-    + '</div>';
-  }
-
-  return '<div class="gmail-detail"><div class="gmail-detail-empty">Nothing selected</div></div>';
-}
-
-function setInboxFilter(mode) {
-  if (mode === 'all') { filterPending = true; filterDone = true; }
-  else if (mode === 'pending') { filterPending = true; filterDone = false; }
-  else if (mode === 'done') { filterPending = false; filterDone = true; }
-  inboxSelected = {};
-  renderActive();
-}
-
-function setNav(el,nav) {
-  document.querySelectorAll('.sb-item').forEach(function(i){i.classList.remove('active');});
-  if(el) el.classList.add('active');
-  currentNav=nav;
-  var T={all:'WORK QUEUE',today:'TODAY',overdue:'OVERDUE',week:'THIS WEEK',month:'THIS MONTH',followup:'FOLLOW-UPS',maintenance:'MAINTENANCE',vape:'VAPE LAUNCH'};
-  var S={all:'All scheduled tasks',today:'Tasks due today',overdue:'Overdue — needs attention',week:'Due in next 7 days',month:'Due in next 30 days',followup:'Closed Won follow-ups',maintenance:'6-month account maintenance',vape:'Top 150 accounts — no vape history'};
-  var te=document.getElementById('pageTitle');
-  var se=document.getElementById('pageSub');
-  if(te) te.textContent=T[nav]||nav.toUpperCase();
-  if(se) se.textContent=S[nav]||'';
-  renderActive();
-}
 
 
 function openAccountById(taskId) {
@@ -5874,252 +4463,15 @@ function openAccountById(taskId) {
 }
 
 // ── CRM STORIES + FEED ──
-function renderCrmStories() {
-  var todayTasks = tasks.filter(function(t){ return t.dueDate === todayStr && !t.done; });
-  var overdueTasks = tasks.filter(function(t){ return t.isOverdue && !t.done; });
-  var doneTodayTasks = tasks.filter(function(t){ return t.dueDate === todayStr && t.done; }).slice(0,5);
-  var all = overdueTasks.concat(todayTasks).concat(doneTodayTasks).slice(0,20);
-
-  var label = document.getElementById('crmStoriesLabel');
-  if (label) label.textContent = 'TODAY\'S TASKS (' + (overdueTasks.length + todayTasks.length) + ')' + (overdueTasks.length ? ' · ' + overdueTasks.length + ' OVERDUE' : '');
-
-  var row = document.getElementById('crmStoriesRow');
-  if (!row) return;
-
-  if (!all.length) {
-    row.innerHTML = '<div style="font-size:12px;color:var(--text-faint);padding:8px 0">No tasks today — you\'re all caught up.</div>';
-    return;
-  }
-
-  row.innerHTML = all.map(function(t) {
-    var initials = t.accountName.split(' ').map(function(w){return w[0]}).filter(Boolean).slice(0,2).join('').toUpperCase();
-    var cls = t.done ? 'done' : t.isOverdue ? 'overdue' : '';
-    var shortName = t.accountName.split(' ')[0];
-    if (shortName.length > 9) shortName = shortName.slice(0,8) + '…';
-    return '<div class="crm-story" onclick="openModal('+t.id+')" title="'+escH(t.accountName)+': '+escH(t.taskName)+'">'
-      + '<div class="crm-story-ring '+cls+'"><div class="crm-story-inner">'+(t.done?'✓':initials)+'</div></div>'
-      + '<div class="crm-story-name">'+escH(shortName)+'</div>'
-      + '</div>';
-  }).join('');
-}
 
 var CRM_ACTIVITY = [];
 
-function renderCrmFeed() {
-  // Activity is now shown in the Inbox Activity tab — load data into CRM_ACTIVITY
-  // and trigger inbox re-render if visible
-  if (CRM_ACTIVITY.length) {
-    if (currentView === 'list' && inboxTab === 'activity') renderActive();
-    return;
-  }
 
-  // Load Activity_Log directly from Google Sheets (same as field app)
-  var url = 'https://sheets.googleapis.com/v4/spreadsheets/' + '1Nrz05Rr8B1-5-2HXIXByy_pL6TH9U6wz-HUgu9LSkjw'
-    + '/values/' + encodeURIComponent('Activity_Log')
-    + '?key=AIzaSyCiX_mltG3QDz8q6Sx77yQnltMSup7Ik8o&valueRenderOption=FORMATTED_VALUE';
 
-  fetch(url).then(function(r){ return r.json(); }).then(function(json) {
-    if (!json.values || json.values.length < 2) {
-      if (currentView === 'list') renderActive();
-      return;
-    }
-    var headers = json.values[0];
-    var rows = json.values.slice(1);
 
-    // Parse rows into activity entries
-    var sheetActivity = rows.map(function(row) {
-      var obj = {};
-      headers.forEach(function(h, i) { obj[h.trim()] = (row[i] || '').trim(); });
-      return {
-        account: obj['Account'] || obj['account'] || '',
-        type: obj['Type'] || obj['type'] || obj['Activity Type'] || 'visit',
-        notes: obj['Notes'] || obj['notes'] || obj['Comment'] || '',
-        user: obj['User'] || obj['user'] || obj['Rep'] || obj['rep'] || '',
-        date: obj['Date'] || obj['date'] || obj['Timestamp'] || '',
-        timestamp: obj['Timestamp'] || obj['timestamp'] || obj['Date'] || '',
-      };
-    }).filter(function(a){ return a.account; }).reverse(); // newest first
 
-    // Merge with local activity
-    var localActivity = [];
-    for (var i = 0; i < localStorage.length; i++) {
-      var key = localStorage.key(i);
-      if (key && key.startsWith('acct_log_pending_')) {
-        try {
-          var entries = JSON.parse(localStorage.getItem(key));
-          entries.forEach(function(e) { localActivity.push(e); });
-        } catch(err) {}
-      }
-    }
-
-    // Deduplicate
-    var sheetKeys = {};
-    sheetActivity.forEach(function(a) {
-      sheetKeys[(a.account+'|'+a.user+'|'+a.date).toLowerCase()] = true;
-    });
-    var uniqueLocal = localActivity.filter(function(a) {
-      return !sheetKeys[((a.account||'')+'|'+(a.user||'')+'|'+(a.date||'')).toLowerCase()];
-    });
-
-    CRM_ACTIVITY = uniqueLocal.concat(sheetActivity);
-    CRM_ACTIVITY.sort(function(a, b) {
-      return (b.timestamp||b.date||'').localeCompare(a.timestamp||a.date||'');
-    });
-
-    console.log('[CRM] Activity loaded:', sheetActivity.length, 'from sheet,', uniqueLocal.length, 'local');
-    applyCompletedTasksFromActivity();
-    // Refresh inbox if visible
-    if (currentView === 'list') renderActive();
-  }).catch(function(err) {
-    console.warn('[CRM] Activity load error:', err);
-    if (currentView === 'list') renderActive();
-  });
-}
-
-// Scan activity log for "Completed task:" entries and mark those tasks as done
-function applyCompletedTasksFromActivity() {
-  if (!CRM_ACTIVITY.length || !window.tasks) return;
-
-  // Build a map: account|taskName -> {notes, completedAt, completedBy}
-  var completedKeys = {};
-  CRM_ACTIVITY.forEach(function(a) {
-    if (!a.notes || !a.account) return;
-    // Match either "Completed task: Foo" or "Completed task: Foo - notes"
-    var match = a.notes.match(/^Completed task:\s*(.+?)(?:\s+-\s+(.+))?$/i);
-    if (match) {
-      var taskName = match[1].trim();
-      var completionNotes = (match[2] || '').trim();
-      var key = (a.account + '|' + taskName).toLowerCase();
-      // Keep the most recent entry
-      if (!completedKeys[key] || (a.timestamp || a.date || '') > completedKeys[key].when) {
-        completedKeys[key] = {
-          notes: completionNotes,
-          when: a.timestamp || a.date || '',
-          by: a.user || ''
-        };
-      }
-    }
-  });
-
-  var applied = 0;
-  window.tasks.forEach(function(t) {
-    if (t.done) return;
-    var key = (t.accountName + '|' + t.taskName).toLowerCase();
-    if (completedKeys[key]) {
-      t.done = true;
-      t.completionNotes = completedKeys[key].notes;
-      t.completedAt = completedKeys[key].when;
-      t.completedBy = completedKeys[key].by;
-      // Persist to _doneMap so it survives page reload
-      var taskKey = (t.accountName + '|' + t.taskName + '|' + t.dueDate).toLowerCase();
-      _doneMap[taskKey] = true;
-      applied++;
-    }
-  });
-
-  if (applied > 0) {
-    try { localStorage.setItem('rb_done_tasks', JSON.stringify(_doneMap)); } catch(e){}
-    console.log('[CRM] Marked', applied, 'tasks as done from Activity Log');
-    updateCounts();
-    renderActive();
-  }
-}
-
-function renderFeedFromLocal(el) {
-  var allEntries = [];
-  for (var i = 0; i < localStorage.length; i++) {
-    var key = localStorage.key(i);
-    if (key && key.startsWith('acct_log_pending_')) {
-      try {
-        var entries = JSON.parse(localStorage.getItem(key));
-        entries.forEach(function(e) { allEntries.push(e); });
-      } catch(err) {}
-    }
-  }
-  allEntries.sort(function(a,b) {
-    return (b.date||b.timestamp||'').localeCompare(a.date||a.timestamp||'');
-  });
-  if (!allEntries.length) {
-    el.innerHTML = '<div style="padding:12px 16px;color:var(--text-faint);font-size:12px">No recent activity</div>';
-    return;
-  }
-  renderFeedEntries(el, allEntries.slice(0, 25));
-}
-
-function renderFeedEntries(el, entries) {
-  if (!entries.length) {
-    el.innerHTML = '<div style="padding:30px;color:var(--text-faint);font-size:12px;text-align:center">No recent activity</div>';
-    return;
-  }
-
-  el.innerHTML = entries.map(function(e) {
-    var type = (e.type||'visit').toLowerCase();
-    var user = e.user || CRM_USER || '';
-    var account = e.account || '';
-    var notes = e.notes || '';
-    var timeAgo = e.date || e.timestamp || '';
-    var fullDate = '';
-
-    var typeClassMap = {visit:'maintenance', call:'followup', email:'vape', meeting:'overdue', order:'followup'};
-    var typeClass = typeClassMap[type] || 'maintenance';
-
-    // Relative time - mimics Gmail "read email" date column
-    if (timeAgo) {
-      try {
-        var d = new Date(timeAgo);
-        if (!isNaN(d)) {
-          fullDate = d.toLocaleString();
-          var diff = Math.round((Date.now() - d.getTime()) / 60000);
-          if (diff < 1) timeAgo = 'just now';
-          else if (diff < 60) timeAgo = diff + 'm';
-          else if (diff < 1440) timeAgo = Math.floor(diff/60) + 'h';
-          else if (diff < 10080) timeAgo = Math.floor(diff/1440) + 'd';
-          else timeAgo = d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
-        }
-      } catch(err) {}
-    }
-
-    var safeAcct = account.replace(/'/g, "\\'");
-    var clickHandler = 'if(typeof ACCOUNT_DATA!==\'undefined\' && ACCOUNT_DATA[\'' + escH(safeAcct) + '\'])openAccount(\'' + escH(safeAcct) + '\')';
-
-    return '<div class="inbox-row done ' + typeClass + '" onclick="' + clickHandler + '" title="' + escH(fullDate || timeAgo) + '">'
-      + '<span style="width:16px;flex-shrink:0"></span>'
-      + '<span style="width:18px;flex-shrink:0"></span>'
-      + '<span class="ib-account" title="' + escH(account) + '">' + escH(account) + '</span>'
-      + '<span class="ib-task">' + (notes ? escH(notes) : '<span style="color:var(--text-faint)">' + escH(type) + ' logged</span>') + '</span>'
-      + '<span class="ib-chip ' + typeClass + '">' + escH(type) + '</span>'
-      + '<span class="ib-date">' + escH(timeAgo) + '</span>'
-      + '</div>';
-  }).join('');
-}
-
-function updateCounts() {
-  var wEnd=new Date(today);wEnd.setDate(today.getDate()+7);
-  var mEnd=new Date(today);mEnd.setDate(today.getDate()+30);
-  var wS=localDateStr(wEnd),mS=localDateStr(mEnd);
-  function s(id,v){var e=document.getElementById(id);if(e)e.textContent=v;}
-  s('cnt-all',tasks.filter(function(t){return !t.done;}).length);
-  s('cnt-today',tasks.filter(function(t){return t.dueDate===todayStr&&!t.done;}).length);
-  s('cnt-overdue',tasks.filter(function(t){return t.isOverdue&&!t.done;}).length);
-  s('cnt-week',tasks.filter(function(t){return t.dueDate>=todayStr&&t.dueDate<=wS&&!t.done;}).length);
-  s('cnt-month',tasks.filter(function(t){return t.dueDate>=todayStr&&t.dueDate<=mS&&!t.done;}).length);
-  s('cnt-followup',tasks.filter(function(t){return t.typeClass==='followup';}).length);
-  s('cnt-maintenance',tasks.filter(function(t){return t.typeClass==='maintenance';}).length);
-  s('cnt-vape',tasks.filter(function(t){return t.typeClass==='vape';}).length);
-  // Summary sidebar
-  s('s-total',tasks.length);
-  s('s-done',tasks.filter(function(t){return t.done;}).length);
-  s('s-overdue',tasks.filter(function(t){return t.isOverdue&&!t.done;}).length);
-  s('s-week',tasks.filter(function(t){return t.dueDate>=todayStr&&t.dueDate<=wS&&!t.done;}).length);
-  // Summary sidebar
-  s('s-total', tasks.length);
-  s('s-done', tasks.filter(function(t){return t.done;}).length);
-  s('s-overdue', tasks.filter(function(t){return t.isOverdue&&!t.done;}).length);
-  s('s-week', tasks.filter(function(t){return t.dueDate>=todayStr&&t.dueDate<=wS&&!t.done;}).length);
-  // Update stories + feed
-  renderCrmStories();
-  renderCrmFeed();
-}
+// Sidebar task counts were part of the old Work Queue; kept as a no-op because the task engine calls it.
+function updateCounts() {}
 
 function closeModalDirect(){document.getElementById('modalOverlay').classList.remove('open');}
 
@@ -6710,7 +5062,7 @@ function openAccount(name, skipHistory) {
   if(!a) return;
   if(document.getElementById('accountsPage').style.display!=='none') backPage = 'accounts';
   else if(document.getElementById('opportunitiesPage').style.display!=='none') backPage = 'opportunities';
-  else backPage = 'queue';
+  else backPage = 'accounts';
   document.getElementById('queuePage').style.display='none';
   document.getElementById('accountsPage').style.display='none';
   document.getElementById('opportunitiesPage').style.display='none';
@@ -7414,7 +5766,7 @@ function updateBackLabel() {
   if (!backBtn) return;
   if (backPage === 'accounts') backBtn.textContent = '← Accounts';
   else if (backPage === 'opportunities') backBtn.textContent = '← Opportunities';
-  else backBtn.textContent = '← Work Queue';
+  else backBtn.textContent = '← Accounts';
 }
 
 function resetAcctFilters() {
@@ -10965,7 +9317,7 @@ document.addEventListener('DOMContentLoaded', function() {
   updateCounts();
   loadClonedTasks();
   loadCompletionNotes();
-  setView('list');
+  switchTab('accounts', true);
   // Build the Family Deep Dive index from OPPS_DATA. Cached in window.FAMILY_DEEP_DIVE.
   // Powers the per-family decliner/grower/dropout/cross-sell filters on the Accounts page.
   try { buildFamilyDeepDive(); } catch(e) { console.error('[FDD] build failed:', e); }
