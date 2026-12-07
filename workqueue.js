@@ -170,7 +170,9 @@
     var sellingStores = {}; // cat -> {acct:true}
     O.forEach(function (o) {
       var name = o.a; if (!name || !A[name]) return;
-      var d = parseD(o.sd || o.d || o.dd); if (!d) return;
+      // Orders are dated by expected delivery date (same as the account page),
+      // falling back to transfer/close date, then submitted date.
+      var d = parseD(o.dd || o.d || o.sd); if (!d) return;
       var f = F(name);
       var fulfilled = FULFILLED.test(o.s || '');
       (o.lineItems || []).forEach(function (li) {
@@ -210,7 +212,11 @@
       f.paidDates.sort(function (x, y) { return x - y; });
       var last = f.paidDates[f.paidDates.length - 1];
       if (last < c365) return; // not an active customer
-      var dsl = daysSince(last);
+      // An invoiced order can still be on its way (delivery date ahead of today).
+      var nextDelivery = last > now ? last : null;
+      var delivered = f.paidDates.filter(function (d) { return d <= now; });
+      var lastDelivered = delivered.length ? delivered[delivered.length - 1] : null;
+      var dsl = Math.max(0, daysSince(last));
       var items = [];
 
       // CALL
@@ -271,7 +277,7 @@
       if (!items.length) return;
       rows.push({
         name: name, city: a.city || '', county: a.county || '', license: a.license || '',
-        region: regionFor(a), rev12: f.rev12, lastOrder: last, daysSinceOrder: dsl, items: items
+        region: regionFor(a), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items
       });
     });
     return { rows: rows, selling: selling };
@@ -384,7 +390,8 @@
     var items = r.items.filter(function (it) { return ui.kind === 'all' || it.kind === ui.kind; });
     var h = '<div class="wq-row">';
     h += '<div class="wq-store"><a onclick="WorkQueue.openAccount(\'' + jsq(r.name) + '\')">' + esc(r.name) + '</a>'
-      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last order ' + fmtDate(r.lastOrder) + ' (' + r.daysSinceOrder + 'd)</div>'
+      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last delivery ' + fmtDate(r.lastOrder) + ' (' + Math.max(0, daysSince(r.lastOrder)) + 'd)'
+      + (r.nextDelivery ? ' · next delivery ' + fmtDate(r.nextDelivery) : '') + '</div>'
       + contactsLine(r.name)
       + '<div class="wq-links"><a onclick="WorkQueue.addContact(\'' + jsq(r.name) + '\')">+ Contact</a>'
       + '<a onclick="WorkQueue.editAccount(\'' + jsq(r.name) + '\')">Edit account</a>'
@@ -609,7 +616,7 @@
     var best = null;
     (window.OPPS_DATA || []).forEach(function (o) {
       if (o.a !== name || o.isSample || !(o.r > 0) || !FULFILLED.test(o.s || '')) return;
-      var d = parseD(o.sd || o.d || o.dd); if (!d) return;
+      var d = parseD(o.dd || o.d || o.sd); if (!d || d > todayMid()) return; // already delivered
       if (!best || d > best.d) best = { d: d, o: o };
     });
     if (!best) return null;
@@ -672,7 +679,7 @@
         var lo = lastOrderInfo(store), up = comingUp(store);
         var body = 'Hi {name},\n\nHope all is well at ' + store + '. ';
         if (lo) {
-          body += 'I wanted to follow up on your last order from ' + fmtDate(lo.d) + (lo.items.length ? ':\n\n' + bullets(lo.items) + '\n\n' : '.\n\n');
+          body += 'I wanted to follow up on your last order, delivered ' + fmtDate(lo.d) + (lo.items.length ? ':\n\n' + bullets(lo.items) + '\n\n' : '.\n\n');
         } else {
           body += 'I wanted to follow up on your last Redbird order.\n\n';
         }
