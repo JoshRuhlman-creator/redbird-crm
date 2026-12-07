@@ -1386,6 +1386,53 @@ select option { background: var(--surface-2); }
   .mgt-kpi-strip { page-break-inside: avoid; }
   @page { size: letter; margin: 0.5in; }
 }
+
+/* ── WORK QUEUE (workqueue.js) ── */
+#workQueueRoot { padding-bottom: 40px; }
+.wq-bar { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:10px; }
+.wq-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.wq-regions { margin-bottom:8px; }
+.wq-chip { border:1px solid var(--border-strong); background:var(--surface); border-radius:999px; padding:6px 12px; font-size:12px; cursor:pointer; font-family:inherit; color:var(--text); }
+.wq-chip b { font-weight:600; color:var(--text-muted); margin-left:4px; }
+.wq-chip.active { background:var(--red); border-color:var(--red); color:#fff; }
+.wq-chip.active b { color:#fff; }
+.wq-tools { display:flex; gap:8px; }
+.wq-search { border:1px solid var(--border-strong); border-radius:7px; padding:7px 12px; font-size:13px; min-width:220px; font-family:inherit; }
+.wq-btn { border:1px solid var(--border-strong); background:var(--surface); border-radius:7px; padding:7px 14px; font-size:12px; cursor:pointer; font-family:inherit; }
+.wq-btn.primary { background:var(--red); border-color:var(--red); color:#fff; font-weight:600; }
+.wq-sub { font-size:11px; color:var(--text-faint); margin:4px 0 14px; }
+.wq-warn { background:var(--amber-bg); border:1px solid var(--amber-border); color:var(--amber); border-radius:8px; padding:8px 12px; font-size:12px; margin-bottom:10px; }
+.wq-empty { padding:40px 0; text-align:center; color:var(--text-faint); font-size:13px; }
+.wq-region { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:16px; overflow:hidden; }
+.wq-region-hdr { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; font-weight:600; font-size:14px; background:var(--surface-2); border-bottom:1px solid var(--border); }
+.wq-region-hdr span { font-weight:400; font-size:12px; color:var(--text-muted); }
+.wq-note { font-size:12px; color:var(--text-muted); padding:8px 16px; }
+.wq-city { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); padding:10px 16px 4px; }
+.wq-city span { font-weight:400; color:var(--text-faint); }
+.wq-row { display:flex; gap:16px; padding:10px 16px; border-top:1px solid var(--border); align-items:flex-start; }
+.wq-store { flex:0 0 240px; min-width:0; }
+.wq-store a { font-weight:600; font-size:13px; cursor:pointer; color:var(--text); }
+.wq-store a:hover { color:var(--red); }
+.wq-meta { font-size:11px; color:var(--text-faint); margin-top:2px; }
+.wq-items { flex:1; display:flex; flex-direction:column; gap:6px; min-width:0; }
+.wq-item { display:flex; gap:10px; align-items:center; font-size:12px; }
+.wq-tag { flex:0 0 92px; text-align:center; border-radius:999px; padding:3px 8px; font-size:11px; font-weight:600; }
+.wq-call .wq-tag { background:var(--red-light); color:var(--red); border:1px solid var(--red-border); }
+.wq-visit .wq-tag { background:rgba(37,99,235,.07); color:var(--blue); border:1px solid rgba(37,99,235,.2); }
+.wq-sample .wq-tag { background:var(--green-bg); color:var(--green); border:1px solid var(--green-border); }
+.wq-maintenance .wq-tag { background:var(--purple-bg); color:var(--purple); border:1px solid rgba(124,58,237,.2); }
+.wq-why { flex:1; color:var(--text-muted); line-height:1.4; min-width:0; }
+.wq-done { flex:0 0 auto; border:1px solid var(--border-strong); background:var(--surface); border-radius:6px; padding:4px 10px; font-size:11px; cursor:pointer; font-family:inherit; white-space:nowrap; }
+.wq-done:hover { border-color:var(--red); color:var(--red); }
+.wq-modal { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:1000; }
+.wq-modal-card { background:var(--surface); border-radius:var(--radius); padding:20px; width:min(520px, 92vw); max-height:88vh; overflow:auto; box-shadow:var(--shadow-lg); }
+.wq-modal-title { font-weight:600; font-size:15px; margin-bottom:12px; }
+.wq-label { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); margin:12px 0 6px; }
+.wq-text { width:100%; box-sizing:border-box; min-height:70px; border:1px solid var(--border-strong); border-radius:7px; padding:8px 10px; font-family:inherit; font-size:13px; resize:vertical; }
+.wq-check { display:block; font-size:13px; margin:6px 0; }
+.wq-contacts { margin:0; padding-left:18px; font-size:12px; color:var(--text-muted); }
+.wq-modal-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+@media (max-width: 760px) { .wq-row { flex-direction:column; gap:8px; } .wq-store { flex:none; } .wq-item { flex-wrap:wrap; } .wq-tag { flex:0 0 auto; } .wq-done { margin-left:auto; } .wq-why { flex:1 1 100%; order:3; } }
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -1421,9 +1468,9 @@ select option { background: var(--surface-2); }
  <!-- ── QUEUE PAGE ── -->
  <div id="queuePage" style="display:none">
  <div class="page-hdr">
- <div><div class="page-title">WORK QUEUE</div><div class="page-sub">Being rebuilt</div></div>
+ <div><div class="page-title">WORK QUEUE</div><div class="page-sub">Active stores that need a call, samples, a store visit or account maintenance, by area</div></div>
  </div>
- <div id="workQueueRoot"><div class="empty" style="padding:40px 0">The new Work Queue is under construction.</div></div>
+ <div id="workQueueRoot"></div>
  </div>
 
  <!-- ── ACCOUNTS LIST PAGE ── -->
@@ -5062,6 +5109,7 @@ function openAccount(name, skipHistory) {
   if(!a) return;
   if(document.getElementById('accountsPage').style.display!=='none') backPage = 'accounts';
   else if(document.getElementById('opportunitiesPage').style.display!=='none') backPage = 'opportunities';
+  else if(document.getElementById('queuePage').style.display!=='none') backPage = 'queue';
   else backPage = 'accounts';
   document.getElementById('queuePage').style.display='none';
   document.getElementById('accountsPage').style.display='none';
@@ -5736,6 +5784,7 @@ function goBack() {
     document.querySelector('.app').classList.add('no-sidebar');
     document.querySelectorAll('.nav-tab').forEach(function(t){t.classList.remove('active');});
     var qt = document.getElementById('tab-queue'); if(qt) qt.classList.add('active');
+    renderActive();
   }
   // Push browser history
   var hash = '#' + backPage;
@@ -5766,6 +5815,7 @@ function updateBackLabel() {
   if (!backBtn) return;
   if (backPage === 'accounts') backBtn.textContent = '← Accounts';
   else if (backPage === 'opportunities') backBtn.textContent = '← Opportunities';
+  else if (backPage === 'queue') backBtn.textContent = '← Work Queue';
   else backBtn.textContent = '← Accounts';
 }
 
@@ -14862,5 +14912,6 @@ function renderMgtPacket(monthOverride) {
 })();
 </script>
 <script src="sheets-loader.js"></script>
+<script src="workqueue.js"></script>
 </body>
 </html>

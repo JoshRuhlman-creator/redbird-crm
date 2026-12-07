@@ -1,0 +1,491 @@
+// ═══════════════════════════════════════════════════════════════════════
+// WORK QUEUE — accounts that need a call, samples, a store visit or
+// account maintenance, grouped by routing area.
+//
+// Rules (set by Josh, Dec 2026):
+//   Active customer  = a paid (non-sample) order in the last 12 months
+//   Store visit      = every active store, every 90 days
+//   Samples          = store isn't buying a product we're currently selling,
+//                      and hasn't been sampled on it recently
+//   Maintenance      = twice a year (every 182 days): confirm store roles
+//                      and the store's sample protocol
+//   Call             = reorder overdue, lapsed 60+ days, sales down 30%+,
+//                      or a sample sent 14+ days ago with no order since
+//   Everyone (fulfillment + outside sales) works one shared queue.
+//
+// Data, all read-only except the log write:
+//   OPPS_DATA / ACCOUNT_DATA  — built by sheets-loader.js (OrdersLog + SF history)
+//   Activity_Log tab          — last visit / maintenance / call / sample per store
+//   WQ Regions tab (optional) — License # → Region, for stores with no county
+// Checking an item off writes a visit / sample / maintenance / call entry to
+// Activity_Log (same Apps Script "log" action the account page uses), which
+// restarts that store's clock. No list to maintain by hand.
+// ═══════════════════════════════════════════════════════════════════════
+(function () {
+  'use strict';
+
+  var CFG = {
+    activeDays: 365,
+    visitEveryDays: 90,
+    maintEveryDays: 182,
+    lapsedDays: 60,
+    reorderFactor: 1.5,       // overdue when days since last order > 1.5× usual gap
+    reorderMinOrders: 3,      // need this many orders in 12 months to know a usual gap
+    downPct: 0.30,            // last 90 days vs same 90 days a year earlier
+    downMinPrior: 1000,       // ignore "down" when last year's 90 days were under $1,000
+    sampleFollowDays: 14,     // call this long after a sample goes out…
+    sampleFollowWindow: 60,   // …until the sample is this old
+    callQuietDays: 14,        // a logged call clears the Call item for this long
+    notCarriedDays: 120,      // "not buying" = no paid order of the product in this window
+    sampleCooldownDays: 60,   // don't re-suggest a product sampled in this window
+    sampleLogCooldownDays: 30,// a logged sample drop clears the Samples item for this long
+    sellingWindowDays: 90,    // a product counts as "currently selling"…
+    sellingMinStores: 5,      // …if this many stores bought it in the window
+    cacheMinutes: 5
+  };
+
+  var REGIONS = ['East', 'Central', 'North Sound', 'King', 'South Sound', 'Southwest'];
+  var COUNTY_REGION = {
+    'Spokane': 'East', 'Stevens': 'East', 'Pend Oreille': 'East', 'Whitman': 'East', 'Asotin': 'East',
+    'Lincoln': 'East', 'Adams': 'East', 'Ferry': 'East', 'Garfield': 'East',
+    'Chelan': 'Central', 'Douglas': 'Central', 'Grant': 'Central', 'Okanogan': 'Central', 'Kittitas': 'Central',
+    'Yakima': 'Central', 'Benton': 'Central', 'Franklin': 'Central', 'Walla Walla': 'Central', 'Columbia': 'Central',
+    'Whatcom': 'North Sound', 'Skagit': 'North Sound', 'Snohomish': 'North Sound', 'Island': 'North Sound', 'San Juan': 'North Sound',
+    'King': 'King',
+    'Pierce': 'South Sound', 'Thurston': 'South Sound', 'Kitsap': 'South Sound', 'Mason': 'South Sound',
+    'Grays Harbor': 'South Sound', 'Lewis': 'South Sound', 'Clallam': 'South Sound', 'Jefferson': 'South Sound',
+    'Clark': 'Southwest', 'Cowlitz': 'Southwest', 'Pacific': 'Southwest', 'Skamania': 'Southwest',
+    'Wahkiakum': 'Southwest', 'Klickitat': 'Southwest'
+  };
+  var UNASSIGNED = 'No area set';
+
+  var KINDS = [
+    { id: 'call',        label: 'Call',        logType: 'call' },
+    { id: 'visit',       label: 'Store visit', logType: 'visit' },
+    { id: 'sample',      label: 'Samples',     logType: 'sample' },
+    { id: 'maintenance', label: 'Maintenance', logType: 'maintenance' }
+  ];
+
+  // UI state
+  var ui = { kind: 'all', region: 'all', q: '', open: {} };
+  // Loaded state
+  var st = { log: null, logAt: 0, logLoading: false, logError: '', regionsByLicense: {}, regionsLoaded: false, localLog: [] };
+
+  // ── helpers ──────────────────────────────────────────────────────────
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function jsq(s) { return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+  function dayMs() { return 86400000; }
+  function todayMid() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+  function parseD(s) {
+    if (!s) return null;
+    if (s instanceof Date) return isNaN(s) ? null : s;
+    var str = String(s).trim();
+    var m = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    var d = new Date(str);
+    return isNaN(d) ? null : d;
+  }
+  function daysSince(d) { return d ? Math.floor((todayMid() - d) / dayMs()) : null; }
+  function money(v) {
+    if (v == null || isNaN(v)) return '—';
+    var a = Math.abs(v);
+    if (a >= 1e6) return '$' + (v / 1e6).toFixed(2) + 'M';
+    if (a >= 1e4) return '$' + Math.round(v / 1e3) + 'K';
+    if (a >= 1e3) return '$' + (v / 1e3).toFixed(1) + 'K';
+    return '$' + Math.round(v);
+  }
+  function fmtDate(d) { return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
+  var FULFILLED = /closed.won|invoiced|delivered|sublotted|manifested/i;
+
+  // Product category from the product NAME (size/type token), not the
+  // product-line field — the standing convention for Redbird sales analysis.
+  function productCat(name) {
+    var q = String(name || '').toLowerCase().trim();
+    if (!q || /^i-502/.test(q) || /bulk|28pk|shake/.test(q)) return null;
+    if (/live resin disposable/.test(q)) return 'Live Resin Disposable';
+    if (/cured resin disposable/.test(q)) return 'Cured Resin Disposable';
+    if (/live resin cart/.test(q)) return 'Live Resin Cart';
+    if (/cured resin cart/.test(q)) return 'Cured Resin Cart';
+    if (/donut/.test(q)) return 'Hash Rosin Donut';
+    if (/rosin|ice water hash/.test(q)) return 'Hash Rosin / Hash';
+    if (/^5pk/.test(q) && /infused/.test(q)) return '5pk Infused Preroll';
+    if (/infused/.test(q)) return '1g Infused Preroll';
+    if (/^10pk/.test(q)) return '10pk Preroll';
+    if (/^2pk/.test(q)) return '2pk Preroll';
+    if (/^0?1\.0 gram - preroll/.test(q)) return '1g Preroll';
+    if (/micro bud/.test(q)) return '14g Micro Buds';
+    if (/^0?3\.5/.test(q)) return '3.5g Flower';
+    if (/^0?7\.0/.test(q)) return '7g Flower';
+    if (/^28\.0/.test(q)) return '28g Flower';
+    return null;
+  }
+
+  function regionFor(acct) {
+    var lic = String(acct.license || '').trim();
+    if (lic && st.regionsByLicense[lic]) return st.regionsByLicense[lic];
+    var c = String(acct.county || '').trim();
+    return COUNTY_REGION[c] || UNASSIGNED;
+  }
+
+  // ── loading ──────────────────────────────────────────────────────────
+  function loadLog(force) {
+    if (st.logLoading) return;
+    if (!force && st.log && (Date.now() - st.logAt) < CFG.cacheMinutes * 60000) return;
+    if (typeof fetchTab !== 'function') { st.logError = 'Sheet loader not available'; return; }
+    st.logLoading = true; st.logError = '';
+    var pLog = fetchTab('Activity_Log').then(function (rows) {
+      st.log = rows.map(function (r) {
+        return {
+          account: String(r['Account'] || '').trim(),
+          type: String(r['Type'] || '').trim().toLowerCase(),
+          notes: r['Notes'] || '',
+          user: r['User'] || '',
+          d: parseD(r['Timestamp']) || parseD(r['Date'])
+        };
+      }).filter(function (e) { return e.account && e.d; });
+      st.logAt = Date.now();
+    }).catch(function (e) { st.logError = 'Could not load the activity log (' + e.message + ')'; st.log = st.log || []; });
+    var pReg = fetchTab('WQ Regions').then(function (rows) {
+      var map = {};
+      rows.forEach(function (r) {
+        var lic = String(r['License #'] || r['License'] || '').trim();
+        var reg = String(r['Region'] || '').trim();
+        if (lic && reg) map[lic] = reg;
+      });
+      st.regionsByLicense = map;
+    }).catch(function () { /* tab is optional */ }).then(function () { st.regionsLoaded = true; });
+    Promise.all([pLog, pReg]).then(function () { st.logLoading = false; render(); });
+  }
+
+  // ── build the queue ──────────────────────────────────────────────────
+  function build() {
+    var A = window.ACCOUNT_DATA || {}, O = window.OPPS_DATA || [];
+    var now = todayMid(), t0 = now.getTime();
+    var cut = function (days) { return new Date(t0 - days * dayMs()); };
+    var c365 = cut(CFG.activeDays), c90 = cut(90);
+    var cPrior90a = cut(365 + 90), cPrior90b = cut(365);
+
+    // Per-account order facts
+    var facts = {};
+    function F(name) {
+      return facts[name] || (facts[name] = { paidDates: [], rev12: 0, rev90: 0, revPrior90: 0, catLast: {}, samples: [] });
+    }
+    var sellingStores = {}; // cat -> {acct:true}
+    O.forEach(function (o) {
+      var name = o.a; if (!name || !A[name]) return;
+      var d = parseD(o.sd || o.d || o.dd); if (!d) return;
+      var f = F(name);
+      var fulfilled = FULFILLED.test(o.s || '');
+      (o.lineItems || []).forEach(function (li) {
+        var cat = productCat(li.product);
+        if (li.sample) {
+          if (cat) f.samples.push({ cat: cat, d: d });
+          return;
+        }
+        if (!(li.amount > 0) || !fulfilled) return;
+        if (cat) {
+          if (!f.catLast[cat] || d > f.catLast[cat]) f.catLast[cat] = d;
+          if (d >= cut(CFG.sellingWindowDays)) (sellingStores[cat] = sellingStores[cat] || {})[name] = true;
+        }
+      });
+      if (o.isSample || !fulfilled || !(o.r > 0)) return;
+      f.paidDates.push(d);
+      if (d >= c365) f.rev12 += o.r;
+      if (d >= c90) f.rev90 += o.r;
+      if (d >= cPrior90a && d < cPrior90b) f.revPrior90 += o.r;
+    });
+    var selling = Object.keys(sellingStores).filter(function (c) {
+      return Object.keys(sellingStores[c]).length >= CFG.sellingMinStores;
+    });
+
+    // Last logged activity per account + type
+    var lastLog = {};
+    (st.log || []).concat(st.localLog).forEach(function (e) {
+      var k = e.account + '|' + e.type;
+      if (!lastLog[k] || e.d > lastLog[k].d) lastLog[k] = e;
+    });
+    function lastOf(name, type) { return lastLog[name + '|' + type] || null; }
+
+    var rows = [];
+    Object.keys(facts).forEach(function (name) {
+      var f = facts[name], a = A[name];
+      if (!f.paidDates.length) return;
+      f.paidDates.sort(function (x, y) { return x - y; });
+      var last = f.paidDates[f.paidDates.length - 1];
+      if (last < c365) return; // not an active customer
+      var dsl = daysSince(last);
+      var items = [];
+
+      // CALL
+      var reasons = [];
+      var recent = f.paidDates.filter(function (d) { return d >= c365; });
+      var uniq = []; recent.forEach(function (d) { if (!uniq.length || d - uniq[uniq.length - 1] >= dayMs()) uniq.push(d); });
+      if (uniq.length >= CFG.reorderMinOrders) {
+        var gaps = []; for (var i = 1; i < uniq.length; i++) gaps.push((uniq[i] - uniq[i - 1]) / dayMs());
+        gaps.sort(function (x, y) { return x - y; });
+        var med = gaps[Math.floor(gaps.length / 2)];
+        if (med > 0 && dsl > CFG.reorderFactor * med && dsl < CFG.lapsedDays) {
+          reasons.push('Reorder overdue: ' + dsl + 'd since last order (usually every ' + Math.round(med) + 'd)');
+        }
+      }
+      if (dsl >= CFG.lapsedDays) reasons.push('Lapsed: no order in ' + dsl + 'd');
+      if (f.rev90 > 0 && f.revPrior90 >= CFG.downMinPrior && f.rev90 <= f.revPrior90 * (1 - CFG.downPct)) { // no orders at all = Lapsed, not "down"
+        reasons.push('Sales down ' + Math.round((1 - f.rev90 / f.revPrior90) * 100) + '%: ' + money(f.rev90) + ' last 90d vs ' + money(f.revPrior90) + ' a year ago');
+      }
+      var followCats = {};
+      f.samples.forEach(function (s) {
+        var age = daysSince(s.d);
+        if (age >= CFG.sampleFollowDays && age <= CFG.sampleFollowWindow && !(f.catLast[s.cat] && f.catLast[s.cat] > s.d)) {
+          followCats[s.cat] = followCats[s.cat] && followCats[s.cat] > s.d ? followCats[s.cat] : s.d;
+        }
+      });
+      Object.keys(followCats).forEach(function (c) { reasons.push('Sample follow-up: ' + c + ' sampled ' + fmtDate(followCats[c]) + ', no order since'); });
+      var lastCall = lastOf(name, 'call');
+      if (reasons.length && !(lastCall && daysSince(lastCall.d) < CFG.callQuietDays)) {
+        items.push({ kind: 'call', reasons: reasons, overdue: dsl });
+      }
+
+      // VISIT
+      var lv = lastOf(name, 'visit');
+      var vAge = lv ? daysSince(lv.d) : null;
+      if (vAge == null || vAge >= CFG.visitEveryDays) {
+        items.push({ kind: 'visit', reasons: [lv ? 'Last visit ' + fmtDate(lv.d) + ' (' + vAge + 'd ago)' : 'No visit logged'], overdue: vAge == null ? 9999 : vAge - CFG.visitEveryDays });
+      }
+
+      // SAMPLES
+      var ls = lastOf(name, 'sample');
+      if (!(ls && daysSince(ls.d) < CFG.sampleLogCooldownDays)) {
+        var missing = selling.filter(function (c) {
+          var bought = f.catLast[c];
+          if (bought && daysSince(bought) <= CFG.notCarriedDays) return false;
+          var sampled = f.samples.some(function (s) { return s.cat === c && daysSince(s.d) <= CFG.sampleCooldownDays; });
+          return !sampled;
+        });
+        if (missing.length) items.push({ kind: 'sample', reasons: ['Not buying: ' + missing.join(', ')], cats: missing, overdue: missing.length });
+      }
+
+      // MAINTENANCE
+      var lm = lastOf(name, 'maintenance');
+      var mAge = lm ? daysSince(lm.d) : null;
+      if (mAge == null || mAge >= CFG.maintEveryDays) {
+        items.push({ kind: 'maintenance', reasons: [lm ? 'Last check ' + fmtDate(lm.d) + ' (' + mAge + 'd ago)' : 'Never done'], overdue: mAge == null ? 9999 : mAge - CFG.maintEveryDays, lastNotes: lm ? lm.notes : '' });
+      }
+
+      if (!items.length) return;
+      rows.push({
+        name: name, city: a.city || '', county: a.county || '', license: a.license || '',
+        region: regionFor(a), rev12: f.rev12, lastOrder: last, daysSinceOrder: dsl, items: items
+      });
+    });
+    return { rows: rows, selling: selling };
+  }
+
+  // ── render ───────────────────────────────────────────────────────────
+  function render() {
+    var root = document.getElementById('workQueueRoot');
+    if (!root) return;
+    var page = document.getElementById('queuePage');
+    if (page && page.style.display === 'none') return; // only draw when visible
+
+    var A = window.ACCOUNT_DATA || {};
+    if (!Object.keys(A).length || !(window.OPPS_DATA || []).length) {
+      root.innerHTML = '<div class="wq-empty">Loading orders…</div>';
+      return;
+    }
+    if (!st.log) {
+      loadLog();
+      root.innerHTML = '<div class="wq-empty">Loading the activity log…</div>';
+      return;
+    }
+    loadLog(); // refresh in the background if the cache is stale
+
+    var b = build();
+    var rows = b.rows;
+
+    // Counts per kind & region (before kind/region filters, after search)
+    var q = ui.q.toLowerCase();
+    var searched = rows.filter(function (r) { return !q || (r.name + ' ' + r.city + ' ' + r.county).toLowerCase().indexOf(q) >= 0; });
+    var kindCount = { all: 0 }; KINDS.forEach(function (k) { kindCount[k.id] = 0; });
+    var regionCount = { all: 0 };
+    searched.forEach(function (r) {
+      var inRegion = ui.region === 'all' || r.region === ui.region;
+      if (inRegion) { kindCount.all++; r.items.forEach(function (it) { kindCount[it.kind]++; }); }
+      var hasKind = ui.kind === 'all' || r.items.some(function (it) { return it.kind === ui.kind; });
+      if (hasKind) { regionCount.all++; regionCount[r.region] = (regionCount[r.region] || 0) + 1; }
+    });
+    var shown = searched.filter(function (r) {
+      return (ui.region === 'all' || r.region === ui.region) && (ui.kind === 'all' || r.items.some(function (it) { return it.kind === ui.kind; }));
+    });
+
+    var h = '';
+    if (st.logError) h += '<div class="wq-warn">' + esc(st.logError) + '. Visits, maintenance and calls may show as due when they aren\'t.</div>';
+
+    // Kind chips
+    h += '<div class="wq-bar"><div class="wq-chips">';
+    h += chip('kind', 'all', 'All', kindCount.all, ui.kind === 'all');
+    KINDS.forEach(function (k) { h += chip('kind', k.id, k.label, kindCount[k.id], ui.kind === k.id); });
+    h += '</div>';
+    h += '<div class="wq-tools"><input type="text" class="wq-search" placeholder="Search store or city…" value="' + esc(ui.q) + '" oninput="WorkQueue.search(this.value)">'
+      + '<button class="wq-btn" onclick="WorkQueue.reload()">Refresh</button></div></div>';
+
+    // Region chips
+    var regs = REGIONS.concat(regionCount[UNASSIGNED] ? [UNASSIGNED] : []);
+    h += '<div class="wq-chips wq-regions">' + chip('region', 'all', 'All areas', regionCount.all, ui.region === 'all');
+    regs.forEach(function (r) { h += chip('region', r, r, regionCount[r] || 0, ui.region === r); });
+    h += '</div>';
+
+    h += '<div class="wq-sub">' + shown.length + ' stores · active = paid order in the last 12 months · products currently selling: ' + esc(b.selling.join(', ')) + '</div>';
+
+    if (!shown.length) {
+      h += '<div class="wq-empty">Nothing due here.</div>';
+      root.innerHTML = h; return;
+    }
+
+    // Group by region → city, stores by revenue
+    var byRegion = {};
+    shown.forEach(function (r) { (byRegion[r.region] = byRegion[r.region] || []).push(r); });
+    regs.forEach(function (reg) {
+      var list = byRegion[reg]; if (!list) return;
+      var rev = list.reduce(function (s, r) { return s + r.rev12; }, 0);
+      h += '<div class="wq-region"><div class="wq-region-hdr">' + esc(reg) + '<span>' + list.length + ' stores · ' + money(rev) + ' last 12 mo</span></div>';
+      if (reg === UNASSIGNED) h += '<div class="wq-note">These stores have no county on file. Add them to the "WQ Regions" tab (License #, Region) and they\'ll move to their area.</div>';
+      var byCity = {};
+      list.forEach(function (r) { var c = r.city || '(no city)'; (byCity[c] = byCity[c] || []).push(r); });
+      Object.keys(byCity).sort().forEach(function (city) {
+        var cl = byCity[city].sort(function (x, y) { return y.rev12 - x.rev12; });
+        h += '<div class="wq-city">' + esc(titleCase(city)) + ' <span>' + cl.length + '</span></div>';
+        cl.forEach(function (r) { h += storeRow(r); });
+      });
+      h += '</div>';
+    });
+    root.innerHTML = h;
+  }
+
+  function titleCase(s) { return /^[A-Z\s.'-]+$/.test(s) ? s.toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : s; }
+
+  function chip(group, val, label, n, active) {
+    return '<button class="wq-chip' + (active ? ' active' : '') + '" onclick="WorkQueue.set(\'' + group + '\',\'' + jsq(val) + '\')">'
+      + esc(label) + ' <b>' + (n || 0) + '</b></button>';
+  }
+
+  function storeRow(r) {
+    var items = r.items.filter(function (it) { return ui.kind === 'all' || it.kind === ui.kind; });
+    var h = '<div class="wq-row">';
+    h += '<div class="wq-store"><a onclick="WorkQueue.openAccount(\'' + jsq(r.name) + '\')">' + esc(r.name) + '</a>'
+      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last order ' + fmtDate(r.lastOrder) + ' (' + r.daysSinceOrder + 'd)</div></div>';
+    h += '<div class="wq-items">';
+    items.forEach(function (it) {
+      var k = KINDS.filter(function (x) { return x.id === it.kind; })[0];
+      h += '<div class="wq-item wq-' + it.kind + '"><span class="wq-tag">' + esc(k.label) + '</span>'
+        + '<span class="wq-why">' + it.reasons.map(esc).join('<br>') + '</span>'
+        + '<button class="wq-done" onclick="WorkQueue.done(\'' + jsq(r.name) + '\',\'' + it.kind + '\')">Log ' + esc(k.label.toLowerCase()) + '</button></div>';
+    });
+    h += '</div></div>';
+    return h;
+  }
+
+  // ── logging (modal) ──────────────────────────────────────────────────
+  function done(name, kind) {
+    var k = KINDS.filter(function (x) { return x.id === kind; })[0];
+    var b = build();
+    var row = b.rows.filter(function (r) { return r.name === name; })[0];
+    var item = row ? row.items.filter(function (it) { return it.kind === kind; })[0] : null;
+    var h = '<div class="wq-modal-card"><div class="wq-modal-title">Log ' + esc(k.label.toLowerCase()) + ' — ' + esc(name) + '</div>';
+    if (kind === 'maintenance') {
+      var contacts = (typeof getContactsForAccount === 'function') ? getContactsForAccount(name) : [];
+      h += '<div class="wq-label">Store roles on file</div>';
+      h += contacts.length
+        ? '<ul class="wq-contacts">' + contacts.map(function (c) {
+            var nm = ((c.firstName || '') + ' ' + (c.lastName || '')).trim() || c.name || '(no name)';
+            return '<li>' + esc(nm) + (c.title ? ' — ' + esc(c.title) : '') + (c.email ? ' · ' + esc(c.email) : '') + '</li>';
+          }).join('') + '</ul>'
+        : '<div class="wq-note">No contacts on file. Add them on the account page.</div>';
+      h += '<label class="wq-check"><input type="checkbox" id="wqRolesOk"> Roles confirmed (buyer, manager, budtender lead)</label>';
+      h += '<div class="wq-label">Sample protocol at this store</div>';
+      h += '<textarea id="wqProtocol" class="wq-text" placeholder="Who receives samples, how many, drop-off days, rules…">' + esc(item && item.lastNotes ? extractProtocol(item.lastNotes) : '') + '</textarea>';
+      h += '<div class="wq-label">Other notes</div>';
+    } else if (kind === 'sample' && item && item.cats) {
+      h += '<div class="wq-label">Sampled</div><div class="wq-cats">' + item.cats.map(function (c, i) {
+        return '<label class="wq-check"><input type="checkbox" class="wqCat" value="' + esc(c) + '" checked> ' + esc(c) + '</label>';
+      }).join('') + '</div><div class="wq-label">Notes</div>';
+    } else {
+      h += '<div class="wq-label">Notes</div>';
+    }
+    h += '<textarea id="wqNotes" class="wq-text" placeholder="What happened?"></textarea>';
+    h += '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Cancel</button>'
+      + '<button class="wq-btn primary" onclick="WorkQueue.save(\'' + jsq(name) + '\',\'' + kind + '\')">Save</button></div></div>';
+    var m = document.getElementById('wqModal');
+    if (!m) { m = document.createElement('div'); m.id = 'wqModal'; m.className = 'wq-modal'; document.body.appendChild(m); }
+    m.innerHTML = h; m.style.display = 'flex';
+  }
+  function extractProtocol(notes) {
+    var m = String(notes).match(/Sample protocol: ([\s\S]*?)(?:\n|$)/);
+    return m ? m[1] : '';
+  }
+  function closeModal() { var m = document.getElementById('wqModal'); if (m) m.style.display = 'none'; }
+
+  function save(name, kind) {
+    var notes = (document.getElementById('wqNotes') || {}).value || '';
+    var parts = [];
+    if (kind === 'maintenance') {
+      var ok = document.getElementById('wqRolesOk');
+      var proto = ((document.getElementById('wqProtocol') || {}).value || '').trim();
+      parts.push('Maintenance — roles ' + (ok && ok.checked ? 'confirmed' : 'NOT confirmed'));
+      if (proto) parts.push('Sample protocol: ' + proto.replace(/\n+/g, ' '));
+    } else if (kind === 'sample') {
+      var cats = Array.prototype.slice.call(document.querySelectorAll('.wqCat:checked')).map(function (x) { return x.value; });
+      parts.push('Samples dropped' + (cats.length ? ': ' + cats.join(', ') : ''));
+    } else if (kind === 'visit') {
+      parts.push('Store visit');
+    } else if (kind === 'call') {
+      parts.push('Call');
+    }
+    if (notes.trim()) parts.push(notes.trim());
+    var text = parts.join('\n');
+    var user = (typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : 'Unknown';
+
+    // Optimistic: clear it from the queue right away
+    st.localLog.push({ account: name, type: kind, notes: text, user: user, d: new Date() });
+    closeModal(); render();
+
+    if (typeof ACTIVITY_LOG_URL === 'undefined' || !ACTIVITY_LOG_URL) return;
+    var cb = 'wq_log_cb_' + Date.now();
+    window[cb] = function (data) {
+      if (!data || !data.ok) {
+        alert('The ' + kind + ' for ' + name + ' did not save to the activity log' + (data && data.error ? ': ' + data.error : '') + '. It will reappear on refresh.');
+      }
+      delete window[cb];
+      var tag = document.getElementById(cb); if (tag) tag.parentNode.removeChild(tag);
+    };
+    var s = document.createElement('script');
+    s.id = cb;
+    s.src = ACTIVITY_LOG_URL + '?action=log'
+      + '&account=' + encodeURIComponent(name)
+      + '&type=' + encodeURIComponent(kind)
+      + '&notes=' + encodeURIComponent(text)
+      + '&user=' + encodeURIComponent(user)
+      + '&callback=' + cb;
+    s.onerror = function () { window[cb]({ ok: false, error: 'network error' }); };
+    document.body.appendChild(s);
+  }
+
+  // ── public API ───────────────────────────────────────────────────────
+  window.WorkQueue = {
+    render: render,
+    set: function (group, val) { ui[group] = val; render(); },
+    search: function (v) {
+      ui.q = v; render();
+      var el = document.querySelector('.wq-search'); if (el) { el.focus(); el.setSelectionRange(v.length, v.length); }
+    },
+    reload: function () { loadLog(true); render(); },
+    openAccount: function (name) { if (typeof openAccount === 'function') openAccount(name); },
+    done: done, save: save, closeModal: closeModal,
+    _build: build, _cfg: CFG, _state: st
+  };
+  // crm.html's renderActive() calls this whenever tasks or data change.
+  window.renderWorkQueue = render;
+})();
