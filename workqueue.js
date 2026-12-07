@@ -577,18 +577,17 @@
   // in the queue.
   var mailing = null;
   function firstName(c) { return (c && c.firstName) ? String(c.firstName).trim() : ''; }
-  function signoff() { return '\n\nTalk soon,\n' + ((typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : ''); }
+  function signoffHTML() { return '<div data-wq="signoff">Talk soon,<br>' + esc((typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : '') + '</div>'; }
   // Buyer's own order-portal link (same ?c=<contactId> link as the account page's
   // Portal button), when exactly one contact is ticked.
   function portalLine() {
     var ticked = Array.prototype.slice.call(document.querySelectorAll('.wqTo:checked'));
     var id = ticked.length === 1 ? ticked[0].getAttribute('data-cid') : '';
     if (!id || typeof PORTAL_BASE_URL === 'undefined') return '';
-    return '\n\nYou can also see what\'s in stock and reserve upcoming strains on [your Redbird order page](' + PORTAL_BASE_URL + '?c=' + encodeURIComponent(id) + ').';
+    return '<div data-wq="portal">You can also see what\'s in stock and reserve upcoming strains on <a href="' + esc(PORTAL_BASE_URL + '?c=' + encodeURIComponent(id)) + '">your Redbird order page</a>.</div><div data-wq="portalgap"><br></div>';
   }
-  // Templates. Light formatting is written in the message box itself:
-  //   - item      → bullet          **text** → bold
-  //   blank line → new paragraph    URLs     → links
+  // Templates are written in a light shorthand (- bullets, **bold**) and turned
+  // into formatted text in the editor, so nobody sees the shorthand.
   // {name} becomes the ticked contacts' first names.
   // Short product label from a product name: "03.5 Gram - Flower - GMO" → "GMO 3.5g".
   function shortProduct(li) {
@@ -685,7 +684,6 @@
         } else {
           body += '\n\nWe have some new strains on the way too, and I\'m happy to walk you through what\'s coming.';
         }
-        body += '{portal}';
         return { label: 'Order follow-up', subject: 'Following up on your last Redbird order', body: body };
       })(),
       samples: { label: 'Sample offer', subject: 'Redbird samples for ' + store,
@@ -727,8 +725,12 @@
       return '<button class="wq-chip' + (k === tk ? ' active' : '') + '" data-tpl="' + k + '" onclick="WorkQueue.useTemplate(\'' + k + '\')">' + esc(tpls[k].label) + '</button>';
     }).join('') + '</div>';
     h += '<div class="wq-label">Subject</div><input id="wqMailSubject" class="wq-input">';
-    h += '<div class="wq-label">Message <span class="wq-hint">- item for bullets · **bold** · [text](link) · blank line for a new paragraph</span></div><textarea id="wqMailBody" class="wq-text" style="min-height:220px"></textarea>';
-    h += '<div class="wq-links"><a onclick="WorkQueue.togglePreview()" id="wqPrevBtn">Show preview</a></div><div id="wqMailPreview" class="wq-preview" style="display:none"></div>';
+    h += '<div class="wq-label">Message</div>'
+      + '<div class="wq-toolbar">'
+      + '<button type="button" title="Bold" onmousedown="event.preventDefault()" onclick="WorkQueue.fmt(\'bold\')"><b>B</b></button>'
+      + '<button type="button" title="Bulleted list" onmousedown="event.preventDefault()" onclick="WorkQueue.fmt(\'list\')">&bull; List</button>'
+      + '<button type="button" title="Link" onmousedown="event.preventDefault()" onclick="WorkQueue.fmt(\'link\')">Link</button>'
+      + '</div><div id="wqMailBody" class="wq-editor" contenteditable="true"></div>';
     if (row && row.items.some(function (i) { return i.kind === 'call'; })) {
       h += '<label class="wq-check"><input type="checkbox" id="wqMailCountsCall"> Count this as the call for this store (clears it from the Call list)</label>';
     }
@@ -736,8 +738,12 @@
     h += '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Cancel</button>'
       + '<button class="wq-btn primary" id="wqMailSend" onclick="WorkQueue.sendEmail()">Send</button></div></div>';
     showModal(h);
-    Array.prototype.forEach.call(document.querySelectorAll('.wqTo'), function (el) { el.addEventListener('change', function () { fillName(); refreshPreview(); }); });
-    document.getElementById('wqMailBody').addEventListener('input', refreshPreview);
+    Array.prototype.forEach.call(document.querySelectorAll('.wqTo'), function (el) { el.addEventListener('change', fillName); });
+    // Paste as plain text so formatting from other apps doesn't come along.
+    document.getElementById('wqMailBody').addEventListener('paste', function (e) {
+      var t = (e.clipboardData || window.clipboardData).getData('text/plain');
+      if (t == null) return; e.preventDefault(); document.execCommand('insertText', false, t);
+    });
     useTemplate(tk);
   }
   function greetName() {
@@ -747,15 +753,19 @@
     return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
   function fillName() {
-    var b = document.getElementById('wqMailBody'); if (!b || !mailing || !mailing.greeted) return;
-    // Only swap the greeting if the person hasn't edited it.
-    var m = b.value.match(/^Hi ([^,\n]*),/);
-    if (m && m[1] === mailing.greeted) { var g = greetName(); b.value = b.value.replace(/^Hi [^,\n]*,/, 'Hi ' + g + ','); mailing.greeted = g; }
-    // The portal link is personal to one buyer: re-pick it (or drop it) when recipients change.
-    if (typeof PORTAL_BASE_URL !== 'undefined') {
-      var re = /\n\nYou can also see what's in stock and reserve upcoming strains on \[your Redbird order page\]\([^)]*\)\./;
-      if (re.test(b.value)) b.value = b.value.replace(re, portalLine());
-      else if (mailing.tpl === 'reorder' && portalLine()) b.value = b.value.replace(/\n\nTalk soon,/, portalLine() + '\n\nTalk soon,');
+    var ed = document.getElementById('wqMailBody'); if (!ed || !mailing) return;
+    // Swap the greeting only if it's still the one the template wrote.
+    var first = ed.firstElementChild;
+    if (first && mailing.greeted != null && first.textContent === 'Hi ' + mailing.greeted + ',') {
+      var g = greetName(); first.textContent = 'Hi ' + g + ','; mailing.greeted = g;
+    }
+    // The order-page link is personal to one buyer: re-pick it (or drop it).
+    var old = ed.querySelector('[data-wq="portal"]'), gap = ed.querySelector('[data-wq="portalgap"]');
+    var html = portalLine();
+    if (old) { if (gap) gap.remove(); old.insertAdjacentHTML('afterend', html); old.remove(); }
+    else if (mailing.tpl === 'reorder' && html) {
+      var sig = ed.querySelector('[data-wq="signoff"]');
+      if (sig) sig.insertAdjacentHTML('beforebegin', html);
     }
   }
   function useTemplate(k) {
@@ -763,8 +773,9 @@
     var t = mailing.tpls[k]; if (!t) return;
     var g = greetName();
     document.getElementById('wqMailSubject').value = t.subject;
-    document.getElementById('wqMailBody').value = t.body.replace('{name}', g).replace('{portal}', portalLine()) + (k === 'blank' ? '' : signoff());
-    refreshPreview();
+    var html = bodyToHTML(t.body.replace('{name}', g));
+    if (k !== 'blank') html += '<div><br></div>' + (k === 'reorder' ? portalLine() : '') + signoffHTML();
+    document.getElementById('wqMailBody').innerHTML = html;
     mailing.greeted = g; mailing.tpl = k;
     Array.prototype.forEach.call(document.querySelectorAll('.wq-chip[data-tpl]'), function (el) { el.classList.toggle('active', el.getAttribute('data-tpl') === k); });
   }
@@ -791,22 +802,61 @@
       return '<div>' + lines.map(inlineFmt).join('<br>') + '</div><div><br></div>';
     }).join('').replace(/<div><br><\/div>$/, '');
   }
-  function personalEmailHTML(body) {
-    return '<div dir="ltr">' + bodyToHTML(String(body).replace(/\s+$/, '')) + '</div>';
+
+  // Editor formatting buttons.
+  function fmt(kind) {
+    var ed = document.getElementById('wqMailBody'); if (!ed) return;
+    ed.focus();
+    if (kind === 'bold') document.execCommand('bold');
+    else if (kind === 'list') document.execCommand('insertUnorderedList');
+    else if (kind === 'link') {
+      var url = prompt('Link address (https://…)');
+      if (url && /^https?:\/\//i.test(url.trim())) {
+        var sel = window.getSelection();
+        if (sel && sel.isCollapsed) document.execCommand('insertHTML', false, '<a href="' + esc(url.trim()) + '">' + esc(url.trim()) + '</a>');
+        else document.execCommand('createLink', false, url.trim());
+      }
+    }
   }
-  function plainText(body) { return String(body).replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)'); }
-  function refreshPreview() {
-    var p = document.getElementById('wqMailPreview');
-    if (!p || p.style.display === 'none') return;
-    p.innerHTML = personalEmailHTML((document.getElementById('wqMailBody') || {}).value || '');
+  // Keep only plain email markup: text, line breaks, paragraphs, bold/italic/
+  // underline, lists and https links. Drops styles, classes and our markers.
+  var KEEP = { DIV: 'div', P: 'div', BR: 'br', B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', UL: 'ul', OL: 'ol', LI: 'li', A: 'a', SPAN: '' };
+  function cleanHTML(node) {
+    var out = '';
+    Array.prototype.forEach.call(node.childNodes, function (n) {
+      if (n.nodeType === 3) { out += esc(n.nodeValue); return; }
+      if (n.nodeType !== 1) return;
+      var tag = KEEP[n.tagName];
+      if (tag === undefined) { out += cleanHTML(n); return; }
+      if (tag === '') { out += cleanHTML(n); return; }
+      if (tag === 'br') { out += '<br>'; return; }
+      if (tag === 'a') {
+        var href = n.getAttribute('href') || '';
+        out += /^https?:\/\//i.test(href) ? '<a href="' + esc(href) + '">' + cleanHTML(n) + '</a>' : cleanHTML(n);
+        return;
+      }
+      out += '<' + tag + (tag === 'ul' || tag === 'ol' ? ' style="margin:0"' : '') + '>' + cleanHTML(n) + '</' + tag + '>';
+    });
+    return out;
   }
-  function togglePreview() {
-    var p = document.getElementById('wqMailPreview'), b = document.getElementById('wqPrevBtn');
-    if (!p) return;
-    var show = p.style.display === 'none';
-    p.style.display = show ? 'block' : 'none';
-    if (b) b.textContent = show ? 'Hide preview' : 'Show preview';
-    refreshPreview();
+  // Plain-text copy for mail apps that don't show formatting.
+  function textOf(node) {
+    var out = '';
+    Array.prototype.forEach.call(node.childNodes, function (n) {
+      if (n.nodeType === 3) { out += n.nodeValue; return; }
+      if (n.nodeType !== 1) return;
+      var t = n.tagName;
+      if (t === 'BR') { out += '\n'; return; }
+      if (t === 'LI') { out += '- ' + textOf(n).trim() + '\n'; return; }
+      if (t === 'A') { var h = n.getAttribute('href') || '', tx = textOf(n); out += (h && tx !== h) ? tx + ' (' + h + ')' : tx; return; }
+      if (t === 'DIV' || t === 'P' || t === 'UL' || t === 'OL') {
+        var inner = textOf(n);
+        if (out && !/\n$/.test(out)) out += '\n';
+        out += inner; if (!/\n$/.test(inner)) out += '\n'; return;
+      }
+      out += textOf(n);
+    });
+    return out;
   }
 
   function sendEmail() {
@@ -817,7 +867,8 @@
     ((document.getElementById('wqMailExtra') || {}).value || '').split(/[,;\s]+/).forEach(function (e) { if (e && to.indexOf(e) < 0) to.push(e); });
     var bad = to.filter(function (e) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e); });
     var subject = (document.getElementById('wqMailSubject').value || '').trim();
-    var body = (document.getElementById('wqMailBody').value || '').trim();
+    var ed = document.getElementById('wqMailBody');
+    var body = ed ? (ed.innerText || '').trim() : '';
     if (!to.length) { status.textContent = 'Pick at least one recipient.'; return; }
     if (bad.length) { status.textContent = 'Not a valid email: ' + bad.join(', '); return; }
     if (!subject) { status.textContent = 'Add a subject.'; return; }
@@ -834,8 +885,8 @@
     var subj = (typeof mimeEncodeSubject === 'function') ? mimeEncodeSubject(subject) : subject;
     var raw = ['To: ' + to.join(', '), 'Subject: ' + subj, 'MIME-Version: 1.0',
       'Content-Type: multipart/alternative; boundary="' + boundary + '"', '',
-      '--' + boundary, 'Content-Type: text/plain; charset=utf-8', '', plainText(body), '',
-      '--' + boundary, 'Content-Type: text/html; charset=utf-8', '', personalEmailHTML(body), '',
+      '--' + boundary, 'Content-Type: text/plain; charset=utf-8', '', textOf(ed).replace(/\n{3,}/g, '\n\n').trim(), '',
+      '--' + boundary, 'Content-Type: text/html; charset=utf-8', '', '<div dir="ltr">' + cleanHTML(ed) + '</div>', '',
       '--' + boundary + '--'].join('\r\n');
     var encoded = btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
@@ -893,7 +944,7 @@
     addContact: function (name) { if (typeof openContactModalForAccount === 'function') openContactModalForAccount(name); },
     editContact: function (id) { if (typeof openContactModal === 'function') openContactModal(id); },
     editAccount: editAccount, saveAccount: saveAccount,
-    email: email, useTemplate: useTemplate, sendEmail: sendEmail, togglePreview: togglePreview,
+    email: email, useTemplate: useTemplate, sendEmail: sendEmail, fmt: fmt,
     _build: build, _cfg: CFG, _state: st
   };
   // crm.html's renderActive() calls this whenever tasks or data change.

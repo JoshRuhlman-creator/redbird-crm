@@ -1445,9 +1445,12 @@ select option { background: var(--surface-2); }
 .wq-status { font-size:12px; color:var(--red); min-height:16px; margin-top:8px; }
 .wq-toast { position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:#111; color:#fff; padding:10px 16px; border-radius:8px; font-size:13px; z-index:1100; display:none; box-shadow:var(--shadow-lg); }
 .wq-modal .wq-chips { margin-bottom:4px; }
-.wq-hint { text-transform:none; letter-spacing:0; font-weight:400; color:var(--text-faint); margin-left:6px; }
-.wq-preview { border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-top:8px; background:#fff; max-height:340px; overflow:auto; font-family:Arial,Helvetica,sans-serif; font-size:13px; line-height:1.4; color:#222; }
-.wq-preview ul { padding-left:24px; } .wq-preview a { color:#1155cc; }
+.wq-toolbar { display:flex; gap:4px; border:1px solid var(--border-strong); border-bottom:none; border-radius:7px 7px 0 0; padding:4px; background:var(--surface-2); }
+.wq-toolbar button { border:1px solid transparent; background:none; border-radius:5px; padding:3px 9px; font-size:12px; cursor:pointer; font-family:inherit; color:var(--text); }
+.wq-toolbar button:hover { background:var(--surface); border-color:var(--border-strong); }
+.wq-editor { border:1px solid var(--border-strong); border-radius:0 0 7px 7px; padding:12px 14px; min-height:220px; max-height:420px; overflow:auto; background:#fff; font-family:Arial,Helvetica,sans-serif; font-size:13px; line-height:1.45; color:#222; outline:none; }
+.wq-editor:focus { border-color:var(--text-muted); }
+.wq-editor ul { margin:0; padding-left:24px; } .wq-editor a { color:#1155cc; }
 @media (max-width: 760px) { .wq-row { flex-direction:column; gap:8px; } .wq-store { flex:none; } .wq-item { flex-wrap:wrap; } .wq-tag { flex:0 0 auto; } .wq-done { margin-left:auto; } .wq-why { flex:1 1 100%; order:3; } }
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
