@@ -883,10 +883,15 @@
     var btn = document.getElementById('wqMailSend'); btn.disabled = true; btn.textContent = 'Sending…'; status.textContent = '';
     var boundary = 'wq_' + Date.now();
     var subj = (typeof mimeEncodeSubject === 'function') ? mimeEncodeSubject(subject) : subject;
+    // Each part is base64-encoded UTF-8 so accents, curly quotes and dashes
+    // arrive intact in every mail app (no "â€™"-style garbling).
+    var b64 = function (str) { return btoa(unescape(encodeURIComponent(str))).replace(/(.{76})/g, '$1\r\n'); };
     var raw = ['To: ' + to.join(', '), 'Subject: ' + subj, 'MIME-Version: 1.0',
       'Content-Type: multipart/alternative; boundary="' + boundary + '"', '',
-      '--' + boundary, 'Content-Type: text/plain; charset=utf-8', '', textOf(ed).replace(/\n{3,}/g, '\n\n').trim(), '',
-      '--' + boundary, 'Content-Type: text/html; charset=utf-8', '', '<div dir="ltr">' + cleanHTML(ed) + '</div>', '',
+      '--' + boundary, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '',
+      b64(textOf(ed).replace(/\n{3,}/g, '\n\n').trim()), '',
+      '--' + boundary, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '',
+      b64('<div dir="ltr">' + cleanHTML(ed) + '</div>'), '',
       '--' + boundary + '--'].join('\r\n');
     var encoded = btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
