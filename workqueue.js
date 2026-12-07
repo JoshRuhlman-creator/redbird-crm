@@ -572,8 +572,8 @@
 
   // ── email from the queue ─────────────────────────────────────────────
   // Sends through Gmail with the same sign-in (initGmailAuth / gmailToken) and
-  // 'email' activity-log entry as the account page's Email tab, but in a plain,
-  // personal letter layout rather than the account page's banner layout. Templates are filled from why the store is
+  // 'email' activity-log entry as the account page's Email tab, but as a plain
+  // email that looks typed in Gmail, not the account page's banner layout. Templates are filled from why the store is
   // in the queue.
   var mailing = null;
   function firstName(c) { return (c && c.firstName) ? String(c.firstName).trim() : ''; }
@@ -584,12 +584,84 @@
     var ticked = Array.prototype.slice.call(document.querySelectorAll('.wqTo:checked'));
     var id = ticked.length === 1 ? ticked[0].getAttribute('data-cid') : '';
     if (!id || typeof PORTAL_BASE_URL === 'undefined') return '';
-    return '\n\nYou can also see what\'s in stock and order directly from [your Redbird order page](' + PORTAL_BASE_URL + '?c=' + encodeURIComponent(id) + ').';
+    return '\n\nYou can also see what\'s in stock and reserve upcoming strains on [your Redbird order page](' + PORTAL_BASE_URL + '?c=' + encodeURIComponent(id) + ').';
   }
   // Templates. Light formatting is written in the message box itself:
   //   - item      → bullet          **text** → bold
   //   blank line → new paragraph    URLs     → links
   // {name} becomes the ticked contacts' first names.
+  // Short product label from a product name: "03.5 Gram - Flower - GMO" → "GMO 3.5g".
+  function shortProduct(li) {
+    var p = String(li.product || ''), q = p.toLowerCase();
+    var strain = String(li.strain || '').trim();
+    if (!strain) { var parts = p.split(' - '); if (parts.length >= 3) strain = parts[parts.length - 1].trim(); }
+    var fmt = /live resin disposable/.test(q) ? 'Live Resin Disposable' : /cured resin disposable/.test(q) ? 'Cured Resin Disposable'
+      : /live resin cart/.test(q) ? 'Live Resin Cart' : /cured resin cart/.test(q) ? 'Cured Resin Cart'
+      : /donut/.test(q) ? 'Donut' : /rosin/.test(q) ? 'Rosin' : /ice water hash/.test(q) ? 'Hash'
+      : /^5pk/.test(q) && /infused/.test(q) ? '5pk Infused' : /infused/.test(q) ? 'Infused Preroll'
+      : /^10pk/.test(q) ? '10pk' : /^2pk/.test(q) ? '2pk' : /preroll/.test(q) ? '1g Preroll'
+      : /micro bud/.test(q) ? 'Micro Buds' : /^0?3\.5/.test(q) ? '3.5g' : /^0?7\.0/.test(q) ? '7g' : /^28\.0/.test(q) ? '28g' : '';
+    if (/^(rosin|hash|donut)$/i.test(fmt) && /dry sift|ice water/i.test(q)) fmt = /donut/.test(q) ? 'Donut' : /ice water/.test(q) ? 'Ice Water Hash' : 'Dry Sift Rosin';
+    return { strain: strain, fmt: fmt || p };
+  }
+  function strainKey(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  // Last paid order for a store: date + its products (biggest lines first).
+  function lastOrderInfo(name) {
+    var best = null;
+    (window.OPPS_DATA || []).forEach(function (o) {
+      if (o.a !== name || o.isSample || !(o.r > 0) || !FULFILLED.test(o.s || '')) return;
+      var d = parseD(o.sd || o.d || o.dd); if (!d) return;
+      if (!best || d > best.d) best = { d: d, o: o };
+    });
+    if (!best) return null;
+    // Group by product type: "3.5g: Blue Dream, GMO" — every line, biggest types first.
+    var groups = {}, total = {};
+    (best.o.lineItems || []).forEach(function (li) {
+      if (li.sample || !(li.amount > 0)) return;
+      var sp = shortProduct(li), g = groups[sp.fmt] || (groups[sp.fmt] = []);
+      total[sp.fmt] = (total[sp.fmt] || 0) + li.amount;
+      if (sp.strain && g.indexOf(sp.strain) < 0) g.push(sp.strain);
+    });
+    var items = Object.keys(groups).sort(function (a, b) { return total[b] - total[a]; }).map(function (f) {
+      return groups[f].length ? '**' + f + ':** ' + groups[f].join(', ') : f;
+    });
+    return { d: best.d, items: items };
+  }
+  // Strains this store has bought before (Cultivera lines carry the strain).
+  function strainsBought(name) {
+    var set = {};
+    (window.OPPS_DATA || []).forEach(function (o) {
+      if (o.a !== name || o.isSample) return;
+      (o.lineItems || []).forEach(function (li) { if (!li.sample && li.amount > 0) { var k = strainKey(li.strain || (String(li.product).split(' - ').slice(-1)[0])); if (k) set[k] = true; } });
+    });
+    return set;
+  }
+  // Coming up: the projected harvest schedule (same INV_DATA the Inventory tab
+  // and order portal use). Flower available on fd; live-resin harvests go to vapes.
+  var COMING_DAYS = 45, COMING_MAX = 5;
+  function comingUp(name) {
+    var today = todayMid(), until = new Date(today.getTime() + COMING_DAYS * dayMs());
+    var bought = strainsBought(name), by = {};
+    (window.INV_DATA || []).forEach(function (r) {
+      var d = parseD(r.fd); if (!r.strain || !d || d < today || d > until) return;
+      var prod = r.live ? 'live resin vapes' : ((r.p35 || 0) > 0 || (r.pm || 0) > 0) ? 'flower' : '';
+      if (!prod) return;
+      var sname = r.strain.trim().replace(/\s+\d+$/, ''); // "Chemnesia 1" → "Chemnesia" (pheno/room numbering)
+      var k = strainKey(sname);
+      var e = by[k] || (by[k] = { strain: sname, d: d, prods: [], isNew: !bought[k] });
+      if (d < e.d) e.d = d;
+      if (e.prods.indexOf(prod) < 0) e.prods.push(prod);
+    });
+    return Object.keys(by).map(function (k) { return by[k]; })
+      .sort(function (a, b) { return (b.isNew - a.isNew) || (a.d - b.d); })
+      .slice(0, COMING_MAX)
+      .sort(function (a, b) { return a.d - b.d; });
+  }
+  function weekOf(d) {
+    if (d - todayMid() < 7 * dayMs()) return 'available now';
+    return 'week of ' + d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+
   function weeksAgo(d) { var w = Math.round(daysSince(d) / 7); return w <= 1 ? 'about a week' : 'about ' + w + ' weeks'; }
   function templates(row, store) {
     var cats = [], carried = [];
@@ -597,11 +669,25 @@
     var last = row ? row.lastOrder : null;
     var bullets = function (list) { return list.map(function (c) { return '- ' + c; }).join('\n'); };
     return {
-      reorder: { label: 'Reorder check-in', subject: 'Restock check-in for ' + store,
-        body: 'Hi {name},\n\nHope things are going well at ' + store + '. '
-          + (last ? 'Your last Redbird order was ' + weeksAgo(last) + ' ago (' + fmtDate(last) + '), so I wanted to check in before anything runs low.' : 'I wanted to check in on your Redbird inventory before anything runs low.')
-          + '\n\n**Just reply with what\'s running low** and I\'ll put the order together for you.'
-          + '{portal}' },
+      reorder: (function () {
+        var lo = lastOrderInfo(store), up = comingUp(store);
+        var body = 'Hi {name},\n\nHope all is well at ' + store + '. ';
+        if (lo) {
+          body += 'I wanted to follow up on your last order from ' + fmtDate(lo.d) + (lo.items.length ? ':\n\n' + bullets(lo.items) + '\n\n' : '.\n\n');
+        } else {
+          body += 'I wanted to follow up on your last Redbird order.\n\n';
+        }
+        body += '**Did everything arrive in good shape, and how has it been moving?** I\'d love to hear what your customers are saying.';
+        if (up.length) {
+          body += '\n\nWe also have some strains coming up that I think would do well for you:\n\n'
+            + up.map(function (u) { return '- **' + u.strain + '** (' + u.prods.join(' + ') + '), ' + weekOf(u.d) + (u.isNew ? ', new for you' : ''); }).join('\n')
+            + '\n\nLet me know if you\'d like me to hold any of these for you.';
+        } else {
+          body += '\n\nWe have some new strains on the way too, and I\'m happy to walk you through what\'s coming.';
+        }
+        body += '{portal}';
+        return { label: 'Order follow-up', subject: 'Following up on your last Redbird order', body: body };
+      })(),
       samples: { label: 'Sample offer', subject: 'Redbird samples for ' + store,
         body: 'Hi {name},\n\nI\'d like to get some Redbird samples in front of your team. Based on what ' + store + ' is carrying now, these are the ones I think are worth a look:\n\n'
           + (cats.length ? bullets(cats) : '- [products]')
@@ -667,7 +753,7 @@
     if (m && m[1] === mailing.greeted) { var g = greetName(); b.value = b.value.replace(/^Hi [^,\n]*,/, 'Hi ' + g + ','); mailing.greeted = g; }
     // The portal link is personal to one buyer: re-pick it (or drop it) when recipients change.
     if (typeof PORTAL_BASE_URL !== 'undefined') {
-      var re = /\n\nYou can also see what's in stock and order directly from \[your Redbird order page\]\([^)]*\)\./;
+      var re = /\n\nYou can also see what's in stock and reserve upcoming strains on \[your Redbird order page\]\([^)]*\)\./;
       if (re.test(b.value)) b.value = b.value.replace(re, portalLine());
       else if (mailing.tpl === 'reorder' && portalLine()) b.value = b.value.replace(/\n\nTalk soon,/, portalLine() + '\n\nTalk soon,');
     }
@@ -682,15 +768,16 @@
     mailing.greeted = g; mailing.tpl = k;
     Array.prototype.forEach.call(document.querySelectorAll('.wq-chip[data-tpl]'), function (el) { el.classList.toggle('active', el.getAttribute('data-tpl') === k); });
   }
-  // Body text → simple, personal-looking HTML (reads like a normal email from a
-  // person, not a newsletter): paragraphs, bullets, bold, links, text signature.
+  // Body text → the plainest HTML possible, so the email looks like one typed in
+  // Gmail: no header, banner, brand colors, fonts or styled signature. Only
+  // paragraphs, bullets, bold and ordinary links. The sign-off stays as typed.
   function inlineFmt(t) {
     var x = esc(t), links = [];
     x = x.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, label, url) {
-      links.push('<a href="' + url + '" style="color:#C8102E;font-weight:bold">' + label + '</a>'); return '\u0000' + (links.length - 1) + '\u0000';
+      links.push('<a href="' + url + '">' + label + '</a>'); return '\u0000' + (links.length - 1) + '\u0000';
     });
-    x = x.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    x = x.replace(/(https?:\/\/[^\s<\u0000]+)/g, '<a href="$1" style="color:#C8102E">$1</a>');
+    x = x.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    x = x.replace(/(https?:\/\/[^\s<\u0000]+)/g, '<a href="$1">$1</a>');
     return x.replace(/\u0000(\d+)\u0000/g, function (_, i) { return links[+i]; });
   }
   function bodyToHTML(body) {
@@ -699,25 +786,13 @@
       var lines = bl.split('\n').filter(function (l) { return l.trim() !== ''; });
       if (!lines.length) return '';
       if (lines.every(function (l) { return /^\s*[-•*]\s+/.test(l); })) {
-        return '<ul style="margin:0 0 16px;padding-left:22px">' + lines.map(function (l) {
-          return '<li style="margin:0 0 6px">' + inlineFmt(l.replace(/^\s*[-•*]\s+/, '')) + '</li>';
-        }).join('') + '</ul>';
+        return '<ul style="margin:0">' + lines.map(function (l) { return '<li>' + inlineFmt(l.replace(/^\s*[-•*]\s+/, '')) + '</li>'; }).join('') + '</ul><div><br></div>';
       }
-      return '<p style="margin:0 0 16px">' + lines.map(inlineFmt).join('<br>') + '</p>';
-    }).join('');
+      return '<div>' + lines.map(inlineFmt).join('<br>') + '</div><div><br></div>';
+    }).join('').replace(/<div><br><\/div>$/, '');
   }
   function personalEmailHTML(body) {
-    // Pull the sign-off's last line (the rep's name) into a styled signature.
-    var user = currentUser();
-    var text = String(body).replace(/\s+$/, '');
-    var sigName = '';
-    if (user && user !== 'Unknown' && text.slice(-user.length) === user) { sigName = user; text = text.slice(0, -user.length).replace(/\s+$/, ''); }
-    return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#222;max-width:600px">'
-      + bodyToHTML(text)
-      + (sigName ? '<div style="margin-top:4px"><div style="font-weight:bold;color:#111">' + esc(sigName) + '</div>'
-        + '<div style="color:#C8102E;font-weight:bold;font-size:13px;letter-spacing:.3px">Redbird Cannabis</div>'
-        + '<div style="color:#888;font-size:12px">Spokane, WA</div></div>' : '')
-      + '</div>';
+    return '<div dir="ltr">' + bodyToHTML(String(body).replace(/\s+$/, '')) + '</div>';
   }
   function plainText(body) { return String(body).replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)'); }
   function refreshPreview() {
