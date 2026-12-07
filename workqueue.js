@@ -59,6 +59,11 @@
     'Wahkiakum': 'Southwest', 'Klickitat': 'Southwest'
   };
   var UNASSIGNED = 'No area set';
+  // Activity-log types that count as contact with the store (orders, order
+  // edits and task bookkeeping don't).
+  // Mass sends (Campaigns tab, Share Inventory blasts) aren't one-on-one contact.
+  var MASS_SEND = /^\s*(campaign email sent|\[share inventory\]|sent inventory email)/i;
+  var CONTACT_TYPES = { call: 'Call', email: 'Email', visit: 'Visit', meeting: 'Meeting', sample: 'Samples', maintenance: 'Maintenance' };
 
   var KINDS = [
     { id: 'call',        label: 'Call',        logType: 'call' },
@@ -198,10 +203,12 @@
     });
 
     // Last logged activity per account + type
+    var lastContact = {}; // most recent touch of any kind (call, email, visit, …)
     var lastLog = {};
     (st.log || []).concat(st.localLog).forEach(function (e) {
       var k = e.account + '|' + e.type;
       if (!lastLog[k] || e.d > lastLog[k].d) lastLog[k] = e;
+      if (CONTACT_TYPES[e.type] && !MASS_SEND.test(e.notes || '') && (!lastContact[e.account] || e.d > lastContact[e.account].d)) lastContact[e.account] = e;
     });
     function lastOf(name, type) { return lastLog[name + '|' + type] || null; }
 
@@ -277,7 +284,8 @@
       if (!items.length) return;
       rows.push({
         name: name, city: a.city || '', county: a.county || '', license: a.license || '',
-        region: regionFor(a), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items
+        region: regionFor(a), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items,
+        lastContact: lastContact[name] || null
       });
     });
     return { rows: rows, selling: selling };
@@ -386,12 +394,22 @@
     }).join(' · ') + (cs.length > 4 ? ' <span class="wq-faint">+' + (cs.length - 4) + ' more</span>' : '') + '</div>';
   }
 
+  function lastContactLine(c) {
+    if (!c) return '<div class="wq-last wq-faint">Last contact: none logged</div>';
+    var age = daysSince(c.d), when = age <= 0 ? 'today' : age === 1 ? 'yesterday' : age + 'd ago';
+    var note = String(c.notes || '').replace(/\s+/g, ' ').trim();
+    return '<div class="wq-last' + (age > 30 ? ' wq-stale' : '') + '" title="' + esc(note) + '">Last contact: <b>' + esc(CONTACT_TYPES[c.type] || c.type) + '</b> · '
+      + esc(fmtDate(c.d)) + ' (' + when + ')' + (c.user ? ' · ' + esc(c.user) : '')
+      + (note ? '<div class="wq-last-note">' + esc(note.length > 90 ? note.slice(0, 90) + '…' : note) + '</div>' : '') + '</div>';
+  }
+
   function storeRow(r) {
     var items = r.items.filter(function (it) { return ui.kind === 'all' || it.kind === ui.kind; });
     var h = '<div class="wq-row">';
     h += '<div class="wq-store"><a onclick="WorkQueue.openAccount(\'' + jsq(r.name) + '\')">' + esc(r.name) + '</a>'
       + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last delivery ' + fmtDate(r.lastOrder) + ' (' + Math.max(0, daysSince(r.lastOrder)) + 'd)'
       + (r.nextDelivery ? ' · next delivery ' + fmtDate(r.nextDelivery) : '') + '</div>'
+      + lastContactLine(r.lastContact)
       + contactsLine(r.name)
       + '<div class="wq-links"><a onclick="WorkQueue.addContact(\'' + jsq(r.name) + '\')">+ Contact</a>'
       + '<a onclick="WorkQueue.editAccount(\'' + jsq(r.name) + '\')">Edit account</a>'
@@ -911,6 +929,7 @@
       if (!data || !data.id) throw new Error(data && data.error && data.error.message ? data.error.message : 'Send failed');
       var note = 'Email sent to ' + to.join(', ') + ' - Subject: ' + subject;
       logEntry(name, 'email', note);
+      st.localLog.push({ account: name, type: 'email', notes: note, user: currentUser(), d: new Date() });
       if (countsCall) { st.localLog.push({ account: name, type: 'call', notes: 'Email instead of call', user: currentUser(), d: new Date() }); logEntry(name, 'call', 'Reached out by email instead of a call - Subject: ' + subject, true); }
       closeModal(); render(); toast('Email sent to ' + to.join(', '));
     }).catch(function (e) {
