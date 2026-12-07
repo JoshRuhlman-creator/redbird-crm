@@ -571,28 +571,47 @@
   }
 
   // ── email from the queue ─────────────────────────────────────────────
-  // Sends through Gmail with the same sign-in (initGmailAuth / gmailToken),
-  // branded layout (buildAccountEmailHTML) and 'email' activity-log entry as
-  // the account page's Email tab. Templates are filled from why the store is
+  // Sends through Gmail with the same sign-in (initGmailAuth / gmailToken) and
+  // 'email' activity-log entry as the account page's Email tab, but in a plain,
+  // personal letter layout rather than the account page's banner layout. Templates are filled from why the store is
   // in the queue.
   var mailing = null;
   function firstName(c) { return (c && c.firstName) ? String(c.firstName).trim() : ''; }
-  function signoff() { return '\n\nBest,\n' + ((typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : ''); }
-  function templates(row) {
-    var cats = [], lastOrder = row ? fmtDate(row.lastOrder) : '';
+  function signoff() { return '\n\nTalk soon,\n' + ((typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : ''); }
+  // Buyer's own order-portal link (same ?c=<contactId> link as the account page's
+  // Portal button), when exactly one contact is ticked.
+  function portalLine() {
+    var ticked = Array.prototype.slice.call(document.querySelectorAll('.wqTo:checked'));
+    var id = ticked.length === 1 ? ticked[0].getAttribute('data-cid') : '';
+    if (!id || typeof PORTAL_BASE_URL === 'undefined') return '';
+    return '\n\nYou can also see what\'s in stock and order directly from [your Redbird order page](' + PORTAL_BASE_URL + '?c=' + encodeURIComponent(id) + ').';
+  }
+  // Templates. Light formatting is written in the message box itself:
+  //   - item      → bullet          **text** → bold
+  //   blank line → new paragraph    URLs     → links
+  // {name} becomes the ticked contacts' first names.
+  function weeksAgo(d) { var w = Math.round(daysSince(d) / 7); return w <= 1 ? 'about a week' : 'about ' + w + ' weeks'; }
+  function templates(row, store) {
+    var cats = [], carried = [];
     (row ? row.items : []).forEach(function (it) { if (it.kind === 'sample') cats = it.cats || []; });
-    var t = {
-      reorder: { label: 'Reorder check-in', subject: 'Checking in on your Redbird order',
-        body: 'Hi {name},\n\nWanted to check in on your Redbird inventory' + (lastOrder ? ' — your last order with us was ' + lastOrder : '') + '. Is anything running low? Send me what you need and I\'ll get an order put together for you.' },
-      samples: { label: 'Sample offer', subject: 'Samples from Redbird Cannabis',
-        body: 'Hi {name},\n\nI\'d love to get some Redbird ' + (cats.length ? cats.join(', ') : 'product') + ' samples in front of your team. When is a good time to drop them off, and who should they go to?' },
-      visit: { label: 'Schedule a visit', subject: 'Stopping by soon',
-        body: 'Hi {name},\n\nI\'ll be in your area soon and would like to stop by the store to check in, walk through what\'s new, and see how Redbird is moving on your shelves. What day and time works best for you?' },
-      maintenance: { label: 'Account check-in', subject: 'Quick account check-in',
-        body: 'Hi {name},\n\nDoing a quick check-in to keep our records current:\n\n1. Who handles purchasing for the store, and is anyone else we should be in touch with?\n2. How do you prefer to receive samples — who should they go to, and on which days?\n\nThanks for the help!' },
+    var last = row ? row.lastOrder : null;
+    var bullets = function (list) { return list.map(function (c) { return '- ' + c; }).join('\n'); };
+    return {
+      reorder: { label: 'Reorder check-in', subject: 'Restock check-in for ' + store,
+        body: 'Hi {name},\n\nHope things are going well at ' + store + '. '
+          + (last ? 'Your last Redbird order was ' + weeksAgo(last) + ' ago (' + fmtDate(last) + '), so I wanted to check in before anything runs low.' : 'I wanted to check in on your Redbird inventory before anything runs low.')
+          + '\n\n**Just reply with what\'s running low** and I\'ll put the order together for you.'
+          + '{portal}' },
+      samples: { label: 'Sample offer', subject: 'Redbird samples for ' + store,
+        body: 'Hi {name},\n\nI\'d like to get some Redbird samples in front of your team. Based on what ' + store + ' is carrying now, these are the ones I think are worth a look:\n\n'
+          + (cats.length ? bullets(cats) : '- [products]')
+          + '\n\nTwo quick questions so I get it right:\n\n- **Who should the samples go to?**\n- **What day works best for a drop-off?**' },
+      visit: { label: 'Schedule a visit', subject: 'Stopping by ' + store,
+        body: 'Hi {name},\n\nI\'ll be out ' + (row && row.city ? 'in ' + titleCase(row.city) + ' ' : '') + 'soon and would love to stop in, say hello, and see how Redbird is doing on your shelves. It only takes about 15 minutes.\n\n**What day and time works best for you** this week or next?' },
+      maintenance: { label: 'Account check-in', subject: 'Quick check-in from Redbird',
+        body: 'Hi {name},\n\nI\'m updating our records so we\'re always reaching the right people at ' + store + '. When you have a minute, could you confirm a few things?\n\n- **Who places orders** for the store?\n- **Anyone else** we should keep in the loop?\n- **Samples:** who should receive them, and which days are best?\n\nThanks, this helps make sure nothing slips through the cracks.' },
       blank: { label: 'Blank', subject: '', body: 'Hi {name},\n\n' }
     };
-    return t;
   }
   function defaultTemplate(row) {
     var kinds = (row ? row.items : []).map(function (i) { return i.kind; });
@@ -605,7 +624,7 @@
   function email(name) {
     var row = build().rows.filter(function (r) { return r.name === name; })[0] || null;
     var cs = (contactsFor(name) || []).filter(function (c) { return c.email; });
-    var tpls = templates(row), tk = defaultTemplate(row);
+    var tpls = templates(row, name), tk = defaultTemplate(row);
     mailing = { name: name, row: row, tpls: tpls };
     var connected = !!(typeof gmailToken !== 'undefined' && gmailToken);
     var h = '<div class="wq-modal-card"><div class="wq-modal-title">Email — ' + esc(name) + '</div>';
@@ -613,7 +632,7 @@
     h += '<div class="wq-label">To</div>';
     h += cs.length
       ? cs.map(function (c, i) {
-          return '<label class="wq-check"><input type="checkbox" class="wqTo" value="' + esc(c.email) + '" data-first="' + esc(firstName(c)) + '"' + (i === 0 ? ' checked' : '') + '> '
+          return '<label class="wq-check"><input type="checkbox" class="wqTo" value="' + esc(c.email) + '" data-cid="' + esc(c.contactId || '') + '" data-first="' + esc(firstName(c)) + '"' + (i === 0 ? ' checked' : '') + '> '
             + esc(contactName(c)) + (c.title ? ' <span class="wq-faint">' + esc(c.title) + '</span>' : '') + ' <span class="wq-faint">&lt;' + esc(c.email) + '&gt;</span></label>';
         }).join('')
       : '<div class="wq-note" style="padding:0">No contacts with an email on file. <a onclick="WorkQueue.closeModal();WorkQueue.addContact(\'' + jsq(name) + '\')">+ Add contact</a></div>';
@@ -622,7 +641,8 @@
       return '<button class="wq-chip' + (k === tk ? ' active' : '') + '" data-tpl="' + k + '" onclick="WorkQueue.useTemplate(\'' + k + '\')">' + esc(tpls[k].label) + '</button>';
     }).join('') + '</div>';
     h += '<div class="wq-label">Subject</div><input id="wqMailSubject" class="wq-input">';
-    h += '<div class="wq-label">Message</div><textarea id="wqMailBody" class="wq-text" style="min-height:180px"></textarea>';
+    h += '<div class="wq-label">Message <span class="wq-hint">- item for bullets · **bold** · [text](link) · blank line for a new paragraph</span></div><textarea id="wqMailBody" class="wq-text" style="min-height:220px"></textarea>';
+    h += '<div class="wq-links"><a onclick="WorkQueue.togglePreview()" id="wqPrevBtn">Show preview</a></div><div id="wqMailPreview" class="wq-preview" style="display:none"></div>';
     if (row && row.items.some(function (i) { return i.kind === 'call'; })) {
       h += '<label class="wq-check"><input type="checkbox" id="wqMailCountsCall"> Count this as the call for this store (clears it from the Call list)</label>';
     }
@@ -630,7 +650,8 @@
     h += '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Cancel</button>'
       + '<button class="wq-btn primary" id="wqMailSend" onclick="WorkQueue.sendEmail()">Send</button></div></div>';
     showModal(h);
-    Array.prototype.forEach.call(document.querySelectorAll('.wqTo'), function (el) { el.addEventListener('change', function () { fillName(); }); });
+    Array.prototype.forEach.call(document.querySelectorAll('.wqTo'), function (el) { el.addEventListener('change', function () { fillName(); refreshPreview(); }); });
+    document.getElementById('wqMailBody').addEventListener('input', refreshPreview);
     useTemplate(tk);
   }
   function greetName() {
@@ -644,16 +665,75 @@
     // Only swap the greeting if the person hasn't edited it.
     var m = b.value.match(/^Hi ([^,\n]*),/);
     if (m && m[1] === mailing.greeted) { var g = greetName(); b.value = b.value.replace(/^Hi [^,\n]*,/, 'Hi ' + g + ','); mailing.greeted = g; }
+    // The portal link is personal to one buyer: re-pick it (or drop it) when recipients change.
+    if (typeof PORTAL_BASE_URL !== 'undefined') {
+      var re = /\n\nYou can also see what's in stock and order directly from \[your Redbird order page\]\([^)]*\)\./;
+      if (re.test(b.value)) b.value = b.value.replace(re, portalLine());
+      else if (mailing.tpl === 'reorder' && portalLine()) b.value = b.value.replace(/\n\nTalk soon,/, portalLine() + '\n\nTalk soon,');
+    }
   }
   function useTemplate(k) {
     if (!mailing) return;
     var t = mailing.tpls[k]; if (!t) return;
     var g = greetName();
     document.getElementById('wqMailSubject').value = t.subject;
-    document.getElementById('wqMailBody').value = t.body.replace('{name}', g) + (k === 'blank' ? '' : signoff());
-    mailing.greeted = g;
+    document.getElementById('wqMailBody').value = t.body.replace('{name}', g).replace('{portal}', portalLine()) + (k === 'blank' ? '' : signoff());
+    refreshPreview();
+    mailing.greeted = g; mailing.tpl = k;
     Array.prototype.forEach.call(document.querySelectorAll('.wq-chip[data-tpl]'), function (el) { el.classList.toggle('active', el.getAttribute('data-tpl') === k); });
   }
+  // Body text → simple, personal-looking HTML (reads like a normal email from a
+  // person, not a newsletter): paragraphs, bullets, bold, links, text signature.
+  function inlineFmt(t) {
+    var x = esc(t), links = [];
+    x = x.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, label, url) {
+      links.push('<a href="' + url + '" style="color:#C8102E;font-weight:bold">' + label + '</a>'); return '\u0000' + (links.length - 1) + '\u0000';
+    });
+    x = x.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    x = x.replace(/(https?:\/\/[^\s<\u0000]+)/g, '<a href="$1" style="color:#C8102E">$1</a>');
+    return x.replace(/\u0000(\d+)\u0000/g, function (_, i) { return links[+i]; });
+  }
+  function bodyToHTML(body) {
+    var blocks = String(body).replace(/\r/g, '').split(/\n\s*\n/);
+    return blocks.map(function (bl) {
+      var lines = bl.split('\n').filter(function (l) { return l.trim() !== ''; });
+      if (!lines.length) return '';
+      if (lines.every(function (l) { return /^\s*[-•*]\s+/.test(l); })) {
+        return '<ul style="margin:0 0 16px;padding-left:22px">' + lines.map(function (l) {
+          return '<li style="margin:0 0 6px">' + inlineFmt(l.replace(/^\s*[-•*]\s+/, '')) + '</li>';
+        }).join('') + '</ul>';
+      }
+      return '<p style="margin:0 0 16px">' + lines.map(inlineFmt).join('<br>') + '</p>';
+    }).join('');
+  }
+  function personalEmailHTML(body) {
+    // Pull the sign-off's last line (the rep's name) into a styled signature.
+    var user = currentUser();
+    var text = String(body).replace(/\s+$/, '');
+    var sigName = '';
+    if (user && user !== 'Unknown' && text.slice(-user.length) === user) { sigName = user; text = text.slice(0, -user.length).replace(/\s+$/, ''); }
+    return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#222;max-width:600px">'
+      + bodyToHTML(text)
+      + (sigName ? '<div style="margin-top:4px"><div style="font-weight:bold;color:#111">' + esc(sigName) + '</div>'
+        + '<div style="color:#C8102E;font-weight:bold;font-size:13px;letter-spacing:.3px">Redbird Cannabis</div>'
+        + '<div style="color:#888;font-size:12px">Spokane, WA</div></div>' : '')
+      + '</div>';
+  }
+  function plainText(body) { return String(body).replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '$1 ($2)'); }
+  function refreshPreview() {
+    var p = document.getElementById('wqMailPreview');
+    if (!p || p.style.display === 'none') return;
+    p.innerHTML = personalEmailHTML((document.getElementById('wqMailBody') || {}).value || '');
+  }
+  function togglePreview() {
+    var p = document.getElementById('wqMailPreview'), b = document.getElementById('wqPrevBtn');
+    if (!p) return;
+    var show = p.style.display === 'none';
+    p.style.display = show ? 'block' : 'none';
+    if (b) b.textContent = show ? 'Hide preview' : 'Show preview';
+    refreshPreview();
+  }
+
   function sendEmail() {
     if (!mailing) return;
     var name = mailing.name;
@@ -667,7 +747,7 @@
     if (bad.length) { status.textContent = 'Not a valid email: ' + bad.join(', '); return; }
     if (!subject) { status.textContent = 'Add a subject.'; return; }
     if (!body) { status.textContent = 'Write a message.'; return; }
-    if (typeof initGmailAuth !== 'function' || typeof buildAccountEmailHTML !== 'function') { status.textContent = 'Email isn\'t available on this page.'; return; }
+    if (typeof initGmailAuth !== 'function') { status.textContent = 'Email isn\'t available on this page.'; return; }
     if (typeof gmailToken === 'undefined' || !gmailToken) {
       status.textContent = 'Connecting Gmail…';
       initGmailAuth(function () { var c = document.getElementById('wqMailConn'); if (c) c.textContent = 'Gmail connected'; sendEmail(); });
@@ -679,8 +759,8 @@
     var subj = (typeof mimeEncodeSubject === 'function') ? mimeEncodeSubject(subject) : subject;
     var raw = ['To: ' + to.join(', '), 'Subject: ' + subj, 'MIME-Version: 1.0',
       'Content-Type: multipart/alternative; boundary="' + boundary + '"', '',
-      '--' + boundary, 'Content-Type: text/plain; charset=utf-8', '', body, '',
-      '--' + boundary, 'Content-Type: text/html; charset=utf-8', '', buildAccountEmailHTML(subject, body), '',
+      '--' + boundary, 'Content-Type: text/plain; charset=utf-8', '', plainText(body), '',
+      '--' + boundary, 'Content-Type: text/html; charset=utf-8', '', personalEmailHTML(body), '',
       '--' + boundary + '--'].join('\r\n');
     var encoded = btoa(unescape(encodeURIComponent(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
@@ -738,7 +818,7 @@
     addContact: function (name) { if (typeof openContactModalForAccount === 'function') openContactModalForAccount(name); },
     editContact: function (id) { if (typeof openContactModal === 'function') openContactModal(id); },
     editAccount: editAccount, saveAccount: saveAccount,
-    email: email, useTemplate: useTemplate, sendEmail: sendEmail,
+    email: email, useTemplate: useTemplate, sendEmail: sendEmail, togglePreview: togglePreview,
     _build: build, _cfg: CFG, _state: st
   };
   // crm.html's renderActive() calls this whenever tasks or data change.
