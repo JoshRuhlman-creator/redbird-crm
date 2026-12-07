@@ -345,7 +345,7 @@
       var list = byRegion[reg]; if (!list) return;
       var rev = list.reduce(function (s, r) { return s + r.rev12; }, 0);
       h += '<div class="wq-region"><div class="wq-region-hdr">' + esc(reg) + '<span>' + list.length + ' stores · ' + money(rev) + ' last 12 mo</span></div>';
-      if (reg === UNASSIGNED) h += '<div class="wq-note">These stores have no county on file. Add them to the "WQ Regions" tab (License #, Region) and they\'ll move to their area.</div>';
+      if (reg === UNASSIGNED) h += '<div class="wq-note">These stores have no county on file. Use Edit account to set the county, or pick an area in the "WQ Regions" tab of the CRM Master sheet.</div>';
       var byCity = {};
       list.forEach(function (r) { var c = r.city || '(no city)'; (byCity[c] = byCity[c] || []).push(r); });
       Object.keys(byCity).sort().forEach(function (city) {
@@ -365,11 +365,29 @@
       + esc(label) + ' <b>' + (n || 0) + '</b></button>';
   }
 
+  function contactsFor(name) {
+    if (!window._contactsLoaded || typeof getContactsForAccount !== 'function') return null;
+    try { return getContactsForAccount(name) || []; } catch (e) { return []; }
+  }
+  function contactName(c) { return ((c.firstName || '') + ' ' + (c.lastName || '')).trim() || c.name || c.email || '(no name)'; }
+  function contactsLine(name) {
+    var cs = contactsFor(name);
+    if (cs === null) return '<div class="wq-contacts-line wq-faint">Loading contacts…</div>';
+    if (!cs.length) return '<div class="wq-contacts-line wq-faint">No contacts on file</div>';
+    return '<div class="wq-contacts-line">' + cs.slice(0, 4).map(function (c) {
+      return '<a onclick="WorkQueue.editContact(\'' + jsq(c.contactId) + '\')" title="Edit contact">' + esc(contactName(c)) + '</a>'
+        + (c.title ? ' <span class="wq-faint">' + esc(c.title) + '</span>' : '');
+    }).join(' · ') + (cs.length > 4 ? ' <span class="wq-faint">+' + (cs.length - 4) + ' more</span>' : '') + '</div>';
+  }
+
   function storeRow(r) {
     var items = r.items.filter(function (it) { return ui.kind === 'all' || it.kind === ui.kind; });
     var h = '<div class="wq-row">';
     h += '<div class="wq-store"><a onclick="WorkQueue.openAccount(\'' + jsq(r.name) + '\')">' + esc(r.name) + '</a>'
-      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last order ' + fmtDate(r.lastOrder) + ' (' + r.daysSinceOrder + 'd)</div></div>';
+      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last order ' + fmtDate(r.lastOrder) + ' (' + r.daysSinceOrder + 'd)</div>'
+      + contactsLine(r.name)
+      + '<div class="wq-links"><a onclick="WorkQueue.addContact(\'' + jsq(r.name) + '\')">+ Contact</a>'
+      + '<a onclick="WorkQueue.editAccount(\'' + jsq(r.name) + '\')">Edit account</a></div></div>';
     h += '<div class="wq-items">';
     items.forEach(function (it) {
       var k = KINDS.filter(function (x) { return x.id === it.kind; })[0];
@@ -393,10 +411,11 @@
       h += '<div class="wq-label">Store roles on file</div>';
       h += contacts.length
         ? '<ul class="wq-contacts">' + contacts.map(function (c) {
-            var nm = ((c.firstName || '') + ' ' + (c.lastName || '')).trim() || c.name || '(no name)';
-            return '<li>' + esc(nm) + (c.title ? ' — ' + esc(c.title) : '') + (c.email ? ' · ' + esc(c.email) : '') + '</li>';
+            return '<li><a onclick="WorkQueue.closeModal();WorkQueue.editContact(\'' + jsq(c.contactId) + '\')">' + esc(contactName(c)) + '</a>'
+              + (c.title ? ' — ' + esc(c.title) : ' — <i>no title</i>') + (c.email ? ' · ' + esc(c.email) : '') + (c.phone ? ' · ' + esc(c.phone) : '') + '</li>';
           }).join('') + '</ul>'
-        : '<div class="wq-note">No contacts on file. Add them on the account page.</div>';
+        : '<div class="wq-note">No contacts on file.</div>';
+      h += '<div class="wq-links"><a onclick="WorkQueue.closeModal();WorkQueue.addContact(\'' + jsq(name) + '\')">+ Add contact</a> <span class="wq-faint">(closes this window; come back to log it)</span></div>';
       h += '<label class="wq-check"><input type="checkbox" id="wqRolesOk"> Roles confirmed (buyer, manager, budtender lead)</label>';
       h += '<div class="wq-label">Sample protocol at this store</div>';
       h += '<textarea id="wqProtocol" class="wq-text" placeholder="Who receives samples, how many, drop-off days, rules…">' + esc(item && item.lastNotes ? extractProtocol(item.lastNotes) : '') + '</textarea>';
@@ -411,9 +430,7 @@
     h += '<textarea id="wqNotes" class="wq-text" placeholder="What happened?"></textarea>';
     h += '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Cancel</button>'
       + '<button class="wq-btn primary" onclick="WorkQueue.save(\'' + jsq(name) + '\',\'' + kind + '\')">Save</button></div></div>';
-    var m = document.getElementById('wqModal');
-    if (!m) { m = document.createElement('div'); m.id = 'wqModal'; m.className = 'wq-modal'; document.body.appendChild(m); }
-    m.innerHTML = h; m.style.display = 'flex';
+    showModal(h);
   }
   function extractProtocol(notes) {
     var m = String(notes).match(/Sample protocol: ([\s\S]*?)(?:\n|$)/);
@@ -466,6 +483,102 @@
     document.body.appendChild(s);
   }
 
+  // ── edit account (address / county / notes) ─────────────────────────
+  // Uses the same Apps Script actions as the account page's Account Info card
+  // (getAccountInfo / updateAccount). Renaming stays on the account page,
+  // because a rename cascades across orders, contacts and activity.
+  var WA_COUNTIES = Object.keys(COUNTY_REGION).sort();
+  function showModal(html) {
+    var m = document.getElementById('wqModal');
+    if (!m) { m = document.createElement('div'); m.id = 'wqModal'; m.className = 'wq-modal'; document.body.appendChild(m); }
+    m.innerHTML = html; m.style.display = 'flex';
+  }
+  function jsonp(qs, cb) {
+    if (typeof ACTIVITY_LOG_URL === 'undefined' || !ACTIVITY_LOG_URL) { cb(null, 'No Apps Script URL'); return; }
+    var name = 'wq_cb_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+    var s = document.createElement('script');
+    var done = false;
+    window[name] = function (resp) { done = true; delete window[name]; if (s.parentNode) s.parentNode.removeChild(s); cb(resp, null); };
+    s.onerror = function () { if (done) return; delete window[name]; if (s.parentNode) s.parentNode.removeChild(s); cb(null, 'Network error'); };
+    s.src = ACTIVITY_LOG_URL + qs + '&callback=' + name;
+    document.head.appendChild(s);
+  }
+  var editing = null;
+  function editAccount(name) {
+    showModal('<div class="wq-modal-card"><div class="wq-modal-title">Edit account — ' + esc(name) + '</div><div class="wq-faint">Loading account info…</div></div>');
+    jsonp('?action=getAccountInfo&account=' + encodeURIComponent(name), function (resp, err) {
+      var a = (window.ACCOUNT_DATA || {})[name] || {};
+      var info = resp && resp.ok && resp.account ? resp.account : null;
+      if (!info) {
+        showModal('<div class="wq-modal-card"><div class="wq-modal-title">Edit account — ' + esc(name) + '</div>'
+          + '<div class="wq-warn">' + esc(err || 'No account record on file for this store') + '. Open the account page to add one.</div>'
+          + '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Close</button>'
+          + '<button class="wq-btn primary" onclick="WorkQueue.closeModal();WorkQueue.openAccount(\'' + jsq(name) + '\')">Open account</button></div></div>');
+        return;
+      }
+      editing = { name: name, info: info };
+      var f = function (id, label, val, extra) {
+        return '<div class="wq-field' + (extra || '') + '"><div class="wq-label">' + label + '</div><input id="' + id + '" class="wq-input" value="' + esc(val || '') + '"' + (id === 'wqAcCounty' ? ' list="wqCountyList"' : '') + '></div>';
+      };
+      var h = '<div class="wq-modal-card"><div class="wq-modal-title">Edit account — ' + esc(info.tradeName || name) + '</div>'
+        + '<div class="wq-faint">License # ' + esc(info.license || '—') + (info.source ? ' · source ' + esc(info.source) : '') + '</div>'
+        + '<div class="wq-grid">'
+        + f('wqAcAddress', 'Address', info.address, ' wq-span2')
+        + f('wqAcCity', 'City', info.city)
+        + f('wqAcCounty', 'County', info.county)
+        + f('wqAcState', 'State', info.state || 'WA')
+        + f('wqAcZip', 'Zip', info.zip)
+        + '</div><datalist id="wqCountyList">' + WA_COUNTIES.map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>'
+        + '<div class="wq-faint" id="wqAcRegion"></div>'
+        + '<div class="wq-label">Notes</div><textarea id="wqAcNotes" class="wq-text">' + esc(info.notes || '') + '</textarea>'
+        + '<div class="wq-faint" style="margin-top:6px">To rename the account, use Rename on the account page.</div>'
+        + '<div id="wqAcStatus" class="wq-status"></div>'
+        + '<div class="wq-modal-actions"><button class="wq-btn" onclick="WorkQueue.closeModal()">Cancel</button>'
+        + '<button class="wq-btn primary" id="wqAcSave" onclick="WorkQueue.saveAccount()">Save</button></div></div>';
+      showModal(h);
+      var cty = document.getElementById('wqAcCounty');
+      var showReg = function () {
+        var c = (cty.value || '').trim().replace(/ county$/i, '');
+        var reg = COUNTY_REGION[c] || null;
+        document.getElementById('wqAcRegion').textContent = reg ? 'Work Queue area: ' + reg : (c ? 'Not a WA county name — store will stay in "' + UNASSIGNED + '"' : '');
+      };
+      cty.addEventListener('input', showReg); showReg();
+    });
+  }
+  function saveAccount() {
+    if (!editing) return;
+    var info = editing.info, name = editing.name;
+    if (!info.license) { document.getElementById('wqAcStatus').textContent = 'Cannot save: no license # on this record.'; return; }
+    var v = function (id) { return ((document.getElementById(id) || {}).value || '').trim(); };
+    var vals = { address: v('wqAcAddress'), city: v('wqAcCity'), county: v('wqAcCounty').replace(/ county$/i, ''), state: v('wqAcState').toUpperCase(), zip: v('wqAcZip'), notes: v('wqAcNotes') };
+    var btn = document.getElementById('wqAcSave'); if (btn) btn.disabled = true;
+    document.getElementById('wqAcStatus').textContent = 'Saving…';
+    var qs = '?action=updateAccount&license=' + encodeURIComponent(info.license);
+    Object.keys(vals).forEach(function (k) { qs += '&' + k + '=' + encodeURIComponent(vals[k]); });
+    jsonp(qs, function (resp, err) {
+      if (resp && resp.ok) {
+        Object.keys(vals).forEach(function (k) { info[k] = vals[k]; });
+        var a = (window.ACCOUNT_DATA || {})[name];
+        if (a) { a.address = vals.address; a.city = vals.city; a.county = vals.county; a.state = vals.state; a.zip = vals.zip; }
+        if (window._currentAccountInfo && window._currentAccountInfo.license === info.license) window._currentAccountInfo = info;
+        closeModal(); render();
+      } else {
+        if (btn) btn.disabled = false;
+        document.getElementById('wqAcStatus').textContent = 'Save failed: ' + (err || (resp && resp.error) || 'unknown error');
+      }
+    });
+  }
+
+  // Re-draw the queue whenever contacts load, save or delete. The CRM calls
+  // renderContactsList() in all three cases, so wrap it.
+  (function hookContacts() {
+    var orig = window.renderContactsList;
+    if (typeof orig !== 'function' || orig._wqHooked) return;
+    var wrapped = function () { var r = orig.apply(this, arguments); try { render(); } catch (e) {} return r; };
+    wrapped._wqHooked = true;
+    window.renderContactsList = wrapped;
+  })();
+
   // ── public API ───────────────────────────────────────────────────────
   window.WorkQueue = {
     render: render,
@@ -477,6 +590,9 @@
     reload: function () { loadLog(true); render(); },
     openAccount: function (name) { if (typeof openAccount === 'function') openAccount(name); },
     done: done, save: save, closeModal: closeModal,
+    addContact: function (name) { if (typeof openContactModalForAccount === 'function') openContactModalForAccount(name); },
+    editContact: function (id) { if (typeof openContactModal === 'function') openContactModal(id); },
+    editAccount: editAccount, saveAccount: saveAccount,
     _build: build, _cfg: CFG, _state: st
   };
   // crm.html's renderActive() calls this whenever tasks or data change.
