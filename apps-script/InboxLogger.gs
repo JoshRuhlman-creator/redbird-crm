@@ -54,6 +54,7 @@ function logInboxReplies_(window, maxThreads) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var me = Session.getEffectiveUser().getEmail().toLowerCase();
+    var myDomain = me.split('@')[1] || '';
     var byEmail = inboxContactIndex_(ss);
     if (!Object.keys(byEmail).length) return 0;
 
@@ -75,6 +76,8 @@ function logInboxReplies_(window, maxThreads) {
         if (seen[id]) return;
         var from = parseAddress_(msg.getFrom());
         if (!from.email || from.email === me) return;
+        // Coworkers (same email domain) aren't store contact, even if they're on the Contacts tab.
+        if (myDomain && from.email.split('@')[1] === myDomain) return;
         var contact = byEmail[from.email];
         if (!contact) return;
 
@@ -126,7 +129,16 @@ function inboxContactIndex_(ss) {
       var n = String(r[0] || '').trim(); if (n) canon[n.toLowerCase()] = n;
     });
   }
-  var fix = function (n) { n = String(n || '').trim(); return canon[n.toLowerCase()] || n; };
+  // Not on CRM Accounts: title-case ALL-CAPS names the way the CRM does
+  // ("BETTER BUDS LONGVIEW" -> "Better Buds Longview").
+  var fix = function (n) {
+    n = String(n || '').trim();
+    if (canon[n.toLowerCase()]) return canon[n.toLowerCase()];
+    if (n && n === n.toUpperCase() && /[A-Z]/.test(n)) {
+      n = n.toLowerCase().replace(/(^|[\s\-\/(])([a-z])/g, function (m, p, c) { return p + c.toUpperCase(); });
+    }
+    return n;
+  };
 
   // Extra stores linked to a contact (multi-store buyers)
   var links = {};

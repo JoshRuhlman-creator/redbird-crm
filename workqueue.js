@@ -206,11 +206,14 @@
     var lastContact = {}; // most recent touch of any kind (call, email, visit, …)
     var lastLog = {};
     (st.log || []).concat(st.localLog).forEach(function (e) {
-      var k = e.account + '|' + e.type;
+      // Store names compared without case: entries can come from the account page,
+      // the queue, or the inbox logger, which may spell capitals differently.
+      var acct = String(e.account).toLowerCase();
+      var k = acct + '|' + e.type;
       if (!lastLog[k] || e.d > lastLog[k].d) lastLog[k] = e;
-      if (CONTACT_TYPES[e.type] && !MASS_SEND.test(e.notes || '') && (!lastContact[e.account] || e.d > lastContact[e.account].d)) lastContact[e.account] = e;
+      if (CONTACT_TYPES[e.type] && !MASS_SEND.test(e.notes || '') && (!lastContact[acct] || e.d > lastContact[acct].d)) lastContact[acct] = e;
     });
-    function lastOf(name, type) { return lastLog[name + '|' + type] || null; }
+    function lastOf(name, type) { return lastLog[String(name).toLowerCase() + '|' + type] || null; }
 
     var rows = [];
     Object.keys(facts).forEach(function (name) {
@@ -285,7 +288,7 @@
       rows.push({
         name: name, city: a.city || '', county: a.county || '', license: a.license || '',
         region: regionFor(a), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items,
-        lastContact: lastContact[name] || null
+        lastContact: lastContact[String(name).toLowerCase()] || null
       });
     });
     return { rows: rows, selling: selling };
