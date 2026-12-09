@@ -1413,6 +1413,15 @@ select option { background: var(--surface-2); }
 .wq-store { flex:0 0 240px; min-width:0; }
 .wq-store a { font-weight:600; font-size:13px; cursor:pointer; color:var(--text); }
 .wq-store a:hover { color:var(--red); }
+.rg-badge { display:inline-block; font-size:11px; color:var(--text-muted); white-space:nowrap; }
+.rg-badge.rg-none { color:var(--text-faint); font-style:italic; }
+.rg-tier { display:inline-block; font-size:10px; font-weight:700; letter-spacing:.03em; padding:1px 6px; border-radius:999px; margin-left:6px; white-space:nowrap; border:1px solid var(--border-strong); color:var(--text-muted); }
+.wq-meta .rg-tier { margin-left:0; }
+.rg-tier-a { background:var(--text); color:var(--surface); border-color:var(--text); }
+.rg-tier-b { background:var(--surface-2); color:var(--text); }
+.rg-tier-lapsed { border-style:dashed; }
+.wq-plan { font-size:12px; color:var(--text); background:var(--surface-2); border:1px solid var(--border); border-radius:8px; padding:9px 12px; margin-bottom:10px; line-height:1.5; }
+.al-table td.al-tcol-region, .al-table thead th.al-tcol-region { width:128px; }
 .wq-meta { font-size:11px; color:var(--text-faint); margin-top:2px; }
 .wq-items { flex:1; display:flex; flex-direction:column; gap:6px; min-width:0; }
 .wq-item { display:flex; gap:10px; align-items:center; font-size:12px; }
@@ -1502,7 +1511,10 @@ select option { background: var(--surface-2); }
         <div><div class="page-title">ACCOUNTS</div><div class="page-sub" id="acctPageSub"></div></div>
       </div>
       <div class="controls" style="gap:8px;flex-wrap:wrap">
-        <div class="search-wrap" style="min-width:220px"><input type="text" id="acctSearch" placeholder="Search by name or city…" oninput="renderAccountsList()"></div>
+        <div class="search-wrap" style="min-width:220px"><input type="text" id="acctSearch" placeholder="Search by name, city or region…" oninput="renderAccountsList()"></div>
+
+        <select id="acctRegionFilter" data-region-select onchange="renderAccountsList()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);background:var(--white);cursor:pointer"><option value="">All regions</option></select>
+        <select id="acctTierFilter" data-tier-select onchange="renderAccountsList()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);background:var(--white);cursor:pointer"><option value="">All tiers</option></select>
 
         <select id="acctSort" onchange="renderAccountsList()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);background:var(--white);cursor:pointer">
           <option value="rank">Sort: Revenue Rank</option>
@@ -1672,7 +1684,9 @@ select option { background: var(--surface-2); }
         </div>
       </div>
       <div class="opps-controls" style="gap:6px">
-        <div class="search-wrap"><input type="text" id="oppsSearch" placeholder="Search accounts, orders, products…" oninput="oppsPage=0;renderOpportunities()"></div>
+        <div class="search-wrap"><input type="text" id="oppsSearch" placeholder="Search accounts, orders, products, region…" oninput="oppsPage=0;renderOpportunities()"></div>
+        <select id="oppsRegionFilter" data-region-select class="opps-select" onchange="oppsPage=0;renderOpportunities()"><option value="">All regions</option></select>
+        <select id="oppsTierFilter" data-tier-select class="opps-select" onchange="oppsPage=0;renderOpportunities()"><option value="">All tiers</option></select>
         <select id="oppsStageFilter" class="opps-select" onchange="oppsPage=0;renderOpportunities()">
           <option value="active" selected>Active (excl. Invoiced)</option>
           <option value="all">All Stages</option>
@@ -1802,6 +1816,8 @@ select option { background: var(--surface-2); }
           <select id="rptFamilyFilter" onchange="renderReports()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-size:12px">
             <option value="all">All Products</option>
           </select>
+          <select id="rptRegionFilter" data-region-select onchange="renderReports()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-size:12px"><option value="">All regions</option></select>
+          <select id="rptTierFilter" data-tier-select onchange="renderReports()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-size:12px"><option value="">All tiers</option></select>
           <select id="rptAcctFilter" onchange="renderReports()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-size:12px">
             <option value="all">All Accounts</option>
             <option value="active">Active Accounts</option>
@@ -1927,7 +1943,9 @@ select option { background: var(--surface-2); }
 
       <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:12px">
         <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-          <input type="text" id="contactSearch" placeholder="Search by name, account, email, title…" oninput="renderContactsList()" style="flex:1;min-width:280px;padding:10px 14px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit">
+          <input type="text" id="contactSearch" placeholder="Search by name, account, email, title, region…" oninput="renderContactsList()" style="flex:1;min-width:280px;padding:10px 14px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit">
+          <select id="contactRegionFilter" data-region-select onchange="renderContactsList()" style="padding:10px 12px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer"><option value="">All regions</option></select>
+          <select id="contactTierFilter" data-tier-select onchange="renderContactsList()" style="padding:10px 12px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer"><option value="">All tiers</option></select>
           <select id="contactAccountFilter" onchange="renderContactsList()" style="padding:10px 12px;border:1px solid #ddd;border-radius:8px;font-size:13px;font-family:inherit;background:#fff;cursor:pointer">
             <option value="">All Accounts</option>
           </select>
@@ -2113,10 +2131,12 @@ select option { background: var(--surface-2); }
               <span id="campAcctSelectedCount" style="font-size:11px;color:var(--text-faint);font-family:'Space Mono',monospace;">0 recipients</span>
             </div>
             <div class="camp-panel-body">
-              <input class="camp-search-input" id="campAcctSearch" placeholder="Search accounts or city…" oninput="renderCampAccountList()">
+              <input class="camp-search-input" id="campAcctSearch" placeholder="Search accounts, city or region…" oninput="renderCampAccountList()">
 
               <!-- Filter grid mirrors the Accounts page so prospecting on Campaigns = prospecting on Accounts -->
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">
+                <select id="campRegionFilter" data-region-select onchange="renderCampAccountList()" class="camp-fam-filter"><option value="">All regions</option></select>
+                <select id="campTierFilter" data-tier-select onchange="renderCampAccountList()" class="camp-fam-filter"><option value="">All tiers</option></select>
                 <select id="campActivityFilter" onchange="renderCampAccountList()" class="camp-fam-filter">
                   <option value="all">All Accounts</option>
                   <option value="active">Active Accounts</option>
@@ -2514,6 +2534,7 @@ select option { background: var(--surface-2); }
             <option value="units">Units</option>
             <option value="accounts">Active accounts</option>
           </select>
+          <select id="revmapRegion" data-region-select onchange="renderRevMap()" style="border:1px solid var(--border);border-radius:7px;padding:7px 12px;font-size:12px;background:#fff;color:var(--text);font-family:inherit"><option value="">All regions</option></select>
           <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-muted);cursor:pointer;user-select:none">
             <input type="checkbox" id="revmapPins" onchange="renderRevMap()" style="cursor:pointer"> Account pins
           </label>
@@ -2548,7 +2569,9 @@ select option { background: var(--surface-2); }
         </div>
 
         <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:0;overflow:hidden">
-          <div style="padding:12px 14px;border-bottom:1px solid var(--border);font-weight:700;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:var(--text-muted)">County Ranking</div>
+          <div style="padding:12px 14px;border-bottom:1px solid var(--border);font-weight:700;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:var(--text-muted)">Region Ranking</div>
+          <div id="revmapRegionTable"></div>
+          <div style="padding:12px 14px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);font-weight:700;font-size:12px;letter-spacing:.03em;text-transform:uppercase;color:var(--text-muted)">County Ranking</div>
           <div id="revmapTable" style="max-height:520px;overflow:auto"></div>
         </div>
       </div>
@@ -3576,6 +3599,8 @@ function renderOpportunities() {
   var q = ((document.getElementById('oppsSearch')||{}).value||'').toLowerCase();
   var stageF = (document.getElementById('oppsStageFilter')||{}).value||'active';
   var dmF = (document.getElementById('oppsDmFilter')||{}).value||'all';
+  var regionF = (document.getElementById('oppsRegionFilter')||{}).value||'';
+  var tierF = (document.getElementById('oppsTierFilter')||{}).value||'';
   var sortF = (document.getElementById('oppsSortFilter')||{}).value||'date';
   var perPage = parseInt((document.getElementById('oppsPerPage')||{}).value)||50;
 
@@ -3592,8 +3617,9 @@ function renderOpportunities() {
     if (stageF === 'active' && /invoiced/i.test(o.s)) return false;
     if (stageF !== 'all' && stageF !== 'active' && o.s !== stageF) return false;
     if (dmF !== 'all' && o.dm !== dmF) return false;
+    if (!Regions.matchRegion(o.a, regionF) || !Regions.matchTier(o.a, tierF)) return false;
     if (q) {
-      var haystack = (o.n + ' ' + o.a + ' ' + o.dm + ' ' + o.s).toLowerCase();
+      var haystack = (o.n + ' ' + o.a + ' ' + o.dm + ' ' + o.s + ' ' + Regions.of(o.a)).toLowerCase();
       // Also search line items
       if (o.lineItems) {
         o.lineItems.forEach(function(li) {
@@ -5843,7 +5869,7 @@ function updateBackLabel() {
 }
 
 function resetAcctFilters() {
-  ['acctSearch','acctActivityFilter','acctRevFilter','acctTrendFilter','acctFamFilter','acctPriceFilter','acctFddFamily','acctFddPattern'].forEach(function(id){
+  ['acctSearch','acctRegionFilter','acctTierFilter','acctActivityFilter','acctRevFilter','acctTrendFilter','acctFamFilter','acctPriceFilter','acctFddFamily','acctFddPattern'].forEach(function(id){
     var el = document.getElementById(id);
     if (!el) return;
     if (id === 'acctActivityFilter') el.value = 'all';
@@ -7526,6 +7552,9 @@ function filterAccountNames(opts) {
   //   'converted' → sampled AND has a non-sample order in same family since the sample
   // Used to separate "we sampled them, they bought" from "we sampled them, still no order".
   var sampleConv = opts.sampleConversion || '';
+  // Region + 2027 plan tier (regions.js), same values as every other tab
+  var regionF = opts.regionF || '';
+  var tierF = opts.tierF || '';
 
   var minPrices = { p35: 8.33, p7g: 15.75, p28g: 60, micro: 30, j10pk: 10, j2pk: 2.50, j1g: 2 };
 
@@ -7649,7 +7678,8 @@ function filterAccountNames(opts) {
     }
 
     // Search
-    if (qLower && !n.toLowerCase().includes(qLower) && !(a.city||'').toLowerCase().includes(qLower)) return false;
+    if (qLower && !n.toLowerCase().includes(qLower) && !(a.city||'').toLowerCase().includes(qLower) && !Regions.matchQuery(n, qLower)) return false;
+    if (!Regions.matchRegion(n, regionF) || !Regions.matchTier(n, tierF)) return false;
 
     // Activity
     if (activityF === 'active') { if (!kpi || kpi.rev200 === 0) return false; }
@@ -7791,6 +7821,8 @@ function renderAccountsList() {
   // for filtering to engage; missing either is treated as "no FDD filter".
   const fddFam     = (document.getElementById('acctFddFamily')||{}).value || '';
   const fddPattern = (document.getElementById('acctFddPattern')||{}).value || '';
+  const regionF = (document.getElementById('acctRegionFilter')||{}).value || '';
+  const tierF = (document.getElementById('acctTierFilter')||{}).value || '';
   const qLower = q.toLowerCase();
 
   // Build per-account avg pricing from OPPS_DATA (last 90 days invoiced)
@@ -7889,8 +7921,11 @@ function renderAccountsList() {
       if (!kpi || kpi.rev200 === 0) return false;
     }
 
-    // Search filter
-    if (qLower && !n.toLowerCase().includes(qLower) && !(a.city||'').toLowerCase().includes(qLower)) return false;
+    // Search filter (name, city or region)
+    if (qLower && !n.toLowerCase().includes(qLower) && !(a.city||'').toLowerCase().includes(qLower) && !Regions.matchQuery(n, qLower)) return false;
+
+    // Region + 2027 plan tier
+    if (!Regions.matchRegion(n, regionF) || !Regions.matchTier(n, tierF)) return false;
 
     // Activity filter
     if (activityF === 'active') { if (!kpi || kpi.rev200 === 0) return false; }
@@ -8156,7 +8191,7 @@ function renderAccountsList() {
         + '<td class="al-tcol-name" title="'+escH(name)+'">'+escH(name) + _cityChip(name) + fddSubline + '</td>'
         + '<td class="al-tcol-addr" title="'+escH(street)+'">'+escH(street||'—')+'</td>'
         + '<td class="al-tcol-city" title="'+escH(city)+'">'+escH(city||'—')+'</td>'
-        + '<td class="al-tcol-state">'+escH(state||'—')+'</td>'
+        + '<td class="al-tcol-region">'+Regions.badge(name)+'</td>'
         + '<td class="al-tcol-rev">'+revFmt(rev)+'</td>'
         + '<td class="al-tcol-trend">'+trendHtml+'</td>'
         + '<td class="al-tcol-last">'+lastOrder+'</td>'
@@ -8175,7 +8210,7 @@ function renderAccountsList() {
       + '<th class="al-tcol-name">Account</th>'
       + '<th class="al-tcol-addr">Street</th>'
       + '<th class="al-tcol-city">City</th>'
-      + '<th class="al-tcol-state">ST</th>'
+      + '<th class="al-tcol-region">Region · Tier</th>'
       + '<th class="al-tcol-rev" style="text-align:right">Rev (200d)</th>'
       + '<th class="al-tcol-trend">Trend</th>'
       + '<th class="al-tcol-last">Last Order</th>'
@@ -8723,6 +8758,8 @@ function renderReports() {
   var rangeVal = (document.getElementById('rptDateRange')||{}).value || '12';
   var famFilter = (document.getElementById('rptFamilyFilter')||{}).value || 'all';
   var acctFilter = (document.getElementById('rptAcctFilter')||{}).value || 'all';
+  var regionF = (document.getElementById('rptRegionFilter')||{}).value || '';
+  var tierF = (document.getElementById('rptTierFilter')||{}).value || '';
 
   // Populate family filter (once)
   var famSelect = document.getElementById('rptFamilyFilter');
@@ -8769,13 +8806,16 @@ function renderReports() {
     if (famFilter !== 'all' && r.family !== famFilter) return false;
     if (acctFilter === 'active' && !activeAccounts[r.account]) return false;
     if (acctFilter === 'newbiz' && activeAccounts[r.account]) return false;
+    if (!Regions.matchRegion(r.account, regionF) || !Regions.matchTier(r.account, tierF)) return false;
     return true;
   });
 
   // Update subtitle with account filter context
   var acctContext = '';
-  if (acctFilter === 'active') acctContext = ' · '+Object.keys(activeAccounts).length+' active accounts';
-  else if (acctFilter === 'newbiz') acctContext = ' · '+Object.keys(newBizAccounts).length+' new business targets';
+  if (regionF) acctContext += ' · ' + regionF;
+  if (tierF) acctContext += ' · ' + (tierF === 'Lapsed' ? 'lapsed customers' : tierF === 'none' ? 'no paid orders' : 'Tier ' + tierF);
+  if (acctFilter === 'active') acctContext += ' · '+Object.keys(activeAccounts).length+' active accounts';
+  else if (acctFilter === 'newbiz') acctContext += ' · '+Object.keys(newBizAccounts).length+' new business targets';
 
   // ── Aggregate by month ──
   var byMonth = {};
@@ -10510,7 +10550,9 @@ function renderShareRecipients() {
     names.sort(function(a,b){ return ((ACCT_KPIS[a]||{}).rank||9999) - ((ACCT_KPIS[b]||{}).rank||9999); });
     names = names.slice(0,limit);
   }
-  if (q) names = names.filter(function(n){ return (n+' '+(ACCOUNT_DATA[n].city||'')+' '+(ACCOUNT_DATA[n].license||'')).toLowerCase().includes(q); });
+  if (q) names = names.filter(function(n){ return (n+' '+(ACCOUNT_DATA[n].city||'')+' '+(ACCOUNT_DATA[n].license||'')).toLowerCase().includes(q) || Regions.matchQuery(n, q); });
+  var _rgF = (document.getElementById('shareRecipRegion')||{}).value||'', _tF = (document.getElementById('shareRecipTier')||{}).value||'';
+  if (_rgF || _tF) names = names.filter(function(n){ return Regions.matchRegion(n, _rgF) && Regions.matchTier(n, _tF); });
 
   var html = '';
   names.forEach(function(name) {
@@ -10558,7 +10600,9 @@ function shareSelectAllRecip(select) {
     names.sort(function(a,b){ return ((ACCT_KPIS[a]||{}).rank||9999)-((ACCT_KPIS[b]||{}).rank||9999); });
     names = names.slice(0,limit);
   }
-  if (q) names = names.filter(function(n){ return (n+' '+(ACCOUNT_DATA[n].city||'')+' '+(ACCOUNT_DATA[n].license||'')).toLowerCase().includes(q); });
+  if (q) names = names.filter(function(n){ return (n+' '+(ACCOUNT_DATA[n].city||'')+' '+(ACCOUNT_DATA[n].license||'')).toLowerCase().includes(q) || Regions.matchQuery(n, q); });
+  var _rgF = (document.getElementById('shareRecipRegion')||{}).value||'', _tF = (document.getElementById('shareRecipTier')||{}).value||'';
+  if (_rgF || _tF) names = names.filter(function(n){ return Regions.matchRegion(n, _rgF) && Regions.matchTier(n, _tF); });
 
   shareRecipients = {};
   names.forEach(function(name) {
@@ -11105,6 +11149,8 @@ function populateBulkAccountList() {
   var revF = (document.getElementById('bulkRevFilter') || {}).value || '';
   var carryF = (document.getElementById('bulkCarryFilter') || {}).value || '';
   var missingF = (document.getElementById('bulkMissingFilter') || {}).value || '';
+  var regionF = (document.getElementById('bulkRegionFilter') || {}).value || '';
+  var tierF = (document.getElementById('bulkTierFilter') || {}).value || '';
   var FAMILIES = ['Vape','Flower','Preroll','Micro Bud','Infused Preroll','Concentrate'];
   var q = search.toLowerCase().trim();
 
@@ -11154,7 +11200,8 @@ function populateBulkAccountList() {
     var missing = kpi.familiesMissing || FAMILIES.filter(function(f){ return !carried.includes(f); });
 
     // Search filter
-    if (q && !name.toLowerCase().includes(q) && !(a.city||'').toLowerCase().includes(q)) return false;
+    if (q && !name.toLowerCase().includes(q) && !(a.city||'').toLowerCase().includes(q) && !Regions.matchQuery(name, q)) return false;
+    if (!Regions.matchRegion(name, regionF) || !Regions.matchTier(name, tierF)) return false;
 
     // Activity filter
     if (activity === 'active' && rev === 0) return false;
@@ -11224,7 +11271,7 @@ function populateBulkAccountList() {
 }
 
 function resetBulkFilters() {
-  ['bulkAcctSearch','bulkActivityFilter','bulkRevFilter','bulkCarryFilter','bulkMissingFilter'].forEach(function(id) {
+  ['bulkAcctSearch','bulkRegionFilter','bulkTierFilter','bulkActivityFilter','bulkRevFilter','bulkCarryFilter','bulkMissingFilter'].forEach(function(id) {
     var el = document.getElementById(id);
     if (el) el.value = id === 'bulkActivityFilter' ? 'all' : '';
   });
@@ -11374,6 +11421,8 @@ function refreshCampGmailStatus() {
 function _campFilterOpts() {
   return {
     q:               (document.getElementById('campAcctSearch')||{}).value || '',
+    regionF:         (document.getElementById('campRegionFilter')||{}).value || '',
+    tierF:           (document.getElementById('campTierFilter')||{}).value || '',
     activityF:       (document.getElementById('campActivityFilter')||{}).value || 'all',
     revF:            (document.getElementById('campRevFilter')||{}).value || '',
     trendF:          (document.getElementById('campTrendFilter')||{}).value || '',
@@ -11528,7 +11577,7 @@ function campToggleSelectAllVisible(shouldSelect) {
 }
 
 function resetCampFilters() {
-  var ids = ['campAcctSearch','campActivityFilter','campRevFilter','campTrendFilter','campFamFilter','campPriceFilter','campFddFamily','campFddPattern','campSampleFilter','campSampleConv'];
+  var ids = ['campAcctSearch','campRegionFilter','campTierFilter','campActivityFilter','campRevFilter','campTrendFilter','campFamFilter','campPriceFilter','campFddFamily','campFddPattern','campSampleFilter','campSampleConv'];
   ids.forEach(function(id) {
     var el = document.getElementById(id);
     if (!el) return;
@@ -12477,11 +12526,14 @@ function renderContactsList() {
   }
   var query = (document.getElementById('contactSearch')?.value || '').toLowerCase().trim();
   var acctFilter = document.getElementById('contactAccountFilter')?.value || '';
+  var regionF = document.getElementById('contactRegionFilter')?.value || '';
+  var tierF = document.getElementById('contactTierFilter')?.value || '';
 
   var rows = window.CONTACTS_DATA.filter(function(c) {
     if (acctFilter && c.tradeName !== acctFilter) return false;
+    if (!Regions.matchRegion(c.tradeName, regionF) || !Regions.matchTier(c.tradeName, tierF)) return false;
     if (!query) return true;
-    var hay = (c.firstName + ' ' + c.lastName + ' ' + c.tradeName + ' ' + c.email + ' ' + c.title + ' ' + c.phone).toLowerCase();
+    var hay = (c.firstName + ' ' + c.lastName + ' ' + c.tradeName + ' ' + c.email + ' ' + c.title + ' ' + c.phone + ' ' + (query.length >= 3 ? Regions.of(c.tradeName) : '')).toLowerCase();
     return hay.indexOf(query) !== -1;
   });
 
@@ -12905,6 +12957,7 @@ function renderAccountInfoView(info) {
     ['UBI', escapeHtmlContact(info.ubi || '—')],
     ['Address', escapeHtmlContact(info.address || '') + manualBadge],
     ['City / County', escapeHtmlContact((info.city || '—') + (info.county ? ' / ' + info.county : ''))],
+    ['Region · Tier', (typeof Regions !== 'undefined' ? Regions.badge(info.tradeName) : '—')],
     ['State / Zip', escapeHtmlContact((info.state || '—') + ' ' + (info.zip || ''))],
     ['Notes', info.notes ? escapeHtmlContact(info.notes) : '<span style="color:#bbb;font-style:italic">No notes</span>']
   ];
@@ -13653,7 +13706,12 @@ function confirmMerge() {
         <button onclick="resetBulkFilters()" style="font-size:10px;padding:3px 8px;border:1px solid #ddd;border-radius:5px;background:#fff;cursor:pointer;color:#666">Reset</button>
       </div>
 
-      <input id="bulkAcctSearch" oninput="populateBulkAccountList()" type="text" placeholder="Search by account name or city..." style="width:100%;border:1px solid #ddd;border-radius:7px;padding:7px 10px;font-size:12px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:8px">
+      <input id="bulkAcctSearch" oninput="populateBulkAccountList()" type="text" placeholder="Search by account name, city or region..." style="width:100%;border:1px solid #ddd;border-radius:7px;padding:7px 10px;font-size:12px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:8px">
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+        <select id="bulkRegionFilter" data-region-select onchange="populateBulkAccountList()" style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px;font-family:'DM Sans',sans-serif"><option value="">All regions</option></select>
+        <select id="bulkTierFilter" data-tier-select onchange="populateBulkAccountList()" style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px;font-family:'DM Sans',sans-serif"><option value="">All tiers</option></select>
+      </div>
 
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
         <select id="bulkActivityFilter" onchange="populateBulkAccountList()" style="border:1px solid #ddd;border-radius:7px;padding:6px 10px;font-size:12px;font-family:'DM Sans',sans-serif">
@@ -13740,7 +13798,11 @@ function confirmMerge() {
       <div style="border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden">
         <div style="padding:10px 14px;border-bottom:1px solid var(--border);background:var(--surface-2)">
           <div style="font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--text-faint);margin-bottom:8px;font-family:'Space Mono',monospace">RECIPIENTS</div>
-          <input type="text" id="shareRecipSearch" placeholder="Search accounts..." oninput="renderShareRecipients()" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:6px">
+          <input type="text" id="shareRecipSearch" placeholder="Search accounts, city or region..." oninput="renderShareRecipients()" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:6px">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+          <select id="shareRecipRegion" data-region-select onchange="renderShareRecipients()" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:11px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:6px"><option value="">All regions</option></select>
+          <select id="shareRecipTier" data-tier-select onchange="renderShareRecipients()" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:11px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:6px"><option value="">All tiers</option></select>
+          </div>
           <select id="shareRecipFilter" onchange="renderShareRecipients()" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:11px;font-family:'DM Sans',sans-serif;box-sizing:border-box;margin-bottom:6px">
             <option value="all">All Accounts</option>
             <option value="active">Active Accounts</option>
@@ -14424,13 +14486,18 @@ function renderMgtPacket(monthOverride) {
     var totalRev=0,totalUnits=0,mappedRev=0,earliest=null;
     var acctRev={}; // account -> rev (for pins, this window)
     var acctUnits={};
+    var regionF=(document.getElementById('revmapRegion')||{}).value||'';
+    var byRegion={}; // region (regions.js) -> {rev, units, accts}
     data.forEach(function(r){
       if(!r||!r.month) return; var rd=new Date(r.month); if(isNaN(rd)) return;
       if(!earliest||rd<earliest) earliest=rd;
       if(!inRange(rd)) return;
       var price=+r.price||0, qty=+r.qty||0; if(price<=0||qty<=0) return;
+      var acct=r.account||'';
+      var reg=Regions.of(acct); if(regionF && reg!==regionF) return;
       totalRev+=price; totalUnits+=qty;
-      var acct=r.account||''; acctRev[acct]=(acctRev[acct]||0)+price; acctUnits[acct]=(acctUnits[acct]||0)+qty;
+      var rb=byRegion[reg]||(byRegion[reg]={rev:0,units:0,accts:{}}); rb.rev+=price; rb.units+=qty; rb.accts[acct]=true;
+      acctRev[acct]=(acctRev[acct]||0)+price; acctUnits[acct]=(acctUnits[acct]||0)+qty;
       var rec=(window.ACCOUNT_DATA&&window.ACCOUNT_DATA[acct])||{};
       var county=canonCounty(rec.county);
       if(!county&&infer){ var inf=inferCounty(rec.city); if(inf){ county=inf; inferredAccts[acct]=inf; } }
@@ -14438,7 +14505,8 @@ function renderMgtPacket(monthOverride) {
       else { var u=unmappedByAcct[acct]||(unmappedByAcct[acct]={rev:0,units:0,city:(rec.city||'')}); u.rev+=price; u.units+=qty; }
     });
     var rows=Object.keys(byCounty).map(function(c){ var b=byCounty[c]; return {county:c, fips:WA_FIPS[c]||'', rev:b.rev, units:b.units, accounts:Object.keys(b.accts).length}; });
-    return {rows:rows, byCounty:byCounty, unmappedByAcct:unmappedByAcct, inferredAccts:inferredAccts,
+    var regionRows=Object.keys(byRegion).map(function(g){ var b=byRegion[g]; return {region:g, rev:b.rev, units:b.units, accounts:Object.keys(b.accts).length}; });
+    return {rows:rows, regionRows:regionRows, byCounty:byCounty, unmappedByAcct:unmappedByAcct, inferredAccts:inferredAccts,
             totalRev:totalRev, totalUnits:totalUnits, mappedRev:mappedRev, earliest:earliest,
             acctRev:acctRev, acctUnits:acctUnits};
   }
@@ -14777,6 +14845,7 @@ function renderMgtPacket(monthOverride) {
   }
 
   // ── MAIN RENDER ───────────────────────────────────────────────
+  window.revmapPickRegion=function(g){ var el=document.getElementById('revmapRegion'); if(!el) return; el.value=(el.value===g?'':g); renderRevMap(); };
   window.renderRevMap=function(){
     var sub=document.getElementById('revmapPageSub');
     var mode=(document.getElementById('revmapMode')||{}).value||'single';
@@ -14799,6 +14868,10 @@ function renderMgtPacket(monthOverride) {
       specA=periodSpec((document.getElementById('revmapPeriodA')||{}).value||'all');
       specB=periodSpec((document.getElementById('revmapPeriodB')||{}).value||'all');
       aggA=aggregate(specA.test, infer); aggB=aggregate(specB.test, infer);
+      var gset={}, gA={}, gB={};
+      aggA.regionRows.forEach(function(r){gset[r.region]=1; gA[r.region]=r;}); aggB.regionRows.forEach(function(r){gset[r.region]=1; gB[r.region]=r;});
+      var regionRowsCmp=Object.keys(gset).map(function(g){ var a=gA[g]||{rev:0,units:0,accounts:0}, b=gB[g]||{rev:0,units:0,accounts:0};
+        var av=metricOf(a,metricKey), bv=metricOf(b,metricKey); return {region:g, a:av, b:bv, delta:bv-av}; });
       window._REVMAP_SPEC_A=specA; window._REVMAP_SPEC_B=specB; window._REVMAP_SPEC_S=null;
       // merged county rows
       var cset={}; aggA.rows.forEach(function(r){cset[r.county]=1;}); aggB.rows.forEach(function(r){cset[r.county]=1;});
@@ -14838,7 +14911,8 @@ function renderMgtPacket(monthOverride) {
         + kpiCard('Counties', String(agg.rows.length),'with revenue')
         + kpiCard('Top County', top?escH(top.county):'—', top?money(top.rev):'')
         + kpiCard('Mapped', mappedPct+'%', unmappedRev>0?money(unmappedRev)+' unmapped':'all attributed');
-      if(sub) sub.textContent='Invoiced revenue by Washington county · '+money(agg.totalRev)+' across '+agg.rows.length+' counties.';
+      var _rgSel=(document.getElementById('revmapRegion')||{}).value||'';
+      if(sub) sub.textContent='Invoiced revenue by Washington county'+(_rgSel?' · '+_rgSel+' region':'')+' · '+money(agg.totalRev)+' across '+agg.rows.length+' counties.';
     }
     document.getElementById('revmapKpis').innerHTML=kpiHtml;
 
@@ -14860,7 +14934,7 @@ function renderMgtPacket(monthOverride) {
         tipByFips[r.fips]=(specA.label+': '+money(r.a)+' → '+specB.label+': '+money(r.b)+' · '+(r.delta>=0?'+':'')+money(r.delta)+(p===null?' (new)':' ('+(p>=0?'+':'')+p+'%)')); } });
     } else {
       scale=seqScale(agg.rows.map(function(r){return metricOf(r,metricKey);}));
-      agg.rows.forEach(function(r){ if(r.fips){ var v=metricOf(r,metricKey); fillByFips[r.fips]=scale.color(v); tipByFips[r.fips]=fmtMetric(v,metricKey)+(metricKey==='units'?' units':(metricKey==='accounts'?' accounts':'')); } });
+      agg.rows.forEach(function(r){ if(r.fips){ var v=metricOf(r,metricKey); fillByFips[r.fips]=scale.color(v); tipByFips[r.fips]=(Regions.COUNTY_REGION[r.county]?Regions.COUNTY_REGION[r.county]+' · ':'')+fmtMetric(v,metricKey)+(metricKey==='units'?' units':(metricKey==='accounts'?' accounts':'')); } });
     }
 
     // ── map ──
@@ -14918,6 +14992,25 @@ function renderMgtPacket(monthOverride) {
         +'<th style="text-align:left;padding:8px 12px;font-weight:700">County</th><th style="text-align:right;padding:8px 12px;font-weight:700">'+(metricKey==='rev'?'Revenue':(metricKey==='units'?'Units':'Accts'))+'</th><th style="text-align:right;padding:8px 12px;font-weight:700">Share</th><th style="text-align:right;padding:8px 12px;font-weight:700">Accts</th></tr></thead><tbody>'+rws2+'</tbody></table>';
     }
 
+    // ── region ranking (regions.js: same six regions as every tab) ──
+    var rtbl=document.getElementById('revmapRegionTable');
+    if(rtbl){
+      var thS='style="text-align:right;padding:8px 12px;font-weight:700"';
+      var head='<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--text-faint);font-size:10px;text-transform:uppercase;letter-spacing:.04em"><th style="text-align:left;padding:8px 12px;font-weight:700">Region</th>';
+      var rowOpen=function(g){ return '<tr onclick="revmapPickRegion(\''+g.replace(/'/g,"\\'")+'\')" title="Show only '+escH(g)+'" style="cursor:pointer;border-top:1px solid var(--border)" onmouseover="this.style.background=\'var(--surface-2)\'" onmouseout="this.style.background=\'\'"><td style="padding:8px 12px;font-weight:600">'+escH(g)+'</td>'; };
+      var td='<td style="padding:8px 12px;text-align:right;font-variant-numeric:tabular-nums">';
+      if(mode==='compare'){
+        rtbl.innerHTML=head+'<th '+thS+'>'+escH(specA.label)+'</th><th '+thS+'>'+escH(specB.label)+'</th><th '+thS+'>Δ</th></tr></thead><tbody>'
+          +regionRowsCmp.sort(function(x,y){return y.b-x.b;}).map(function(r){ var dc=r.delta>0?'var(--green)':(r.delta<0?'var(--red)':'var(--text-muted)');
+            return rowOpen(r.region)+td+fmtMetric(r.a,metricKey)+'</td>'+td+fmtMetric(r.b,metricKey)+'</td><td style="padding:8px 12px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600;color:'+dc+'">'+(r.delta>=0?'+':'')+(metricKey==='rev'?moneyK(r.delta):Math.round(r.delta).toLocaleString())+'</td></tr>'; }).join('')+'</tbody></table>';
+      } else {
+        var gtot=agg.regionRows.reduce(function(t,r){return t+metricOf(r,metricKey);},0)||1;
+        rtbl.innerHTML=head+'<th '+thS+'>'+(metricKey==='rev'?'Revenue':(metricKey==='units'?'Units':'Accts'))+'</th><th '+thS+'>Share</th><th '+thS+'>Accts</th></tr></thead><tbody>'
+          +agg.regionRows.slice().sort(function(x,y){return metricOf(y,metricKey)-metricOf(x,metricKey);}).map(function(r){ var v=metricOf(r,metricKey);
+            return rowOpen(r.region)+td+'<b>'+fmtMetric(v,metricKey)+'</b></td>'+td+Math.round(v/gtot*100)+'%</td>'+td+r.accounts+'</td></tr>'; }).join('')+'</tbody></table>';
+      }
+    }
+
     // ── unmapped panel (single mode only; compare mode hides it for clarity) ──
     var box=document.getElementById('revmapUnmapped');
     if(mode==='single'){
@@ -14935,6 +15028,7 @@ function renderMgtPacket(monthOverride) {
 })();
 </script>
 <script src="sheets-loader.js"></script>
+<script src="regions.js"></script>
 <script src="workqueue.js"></script>
 </body>
 </html>

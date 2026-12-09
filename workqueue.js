@@ -4,7 +4,14 @@
 //
 // Rules (set by Josh, Dec 2026):
 //   Active customer  = a paid (non-sample) order in the last 12 months
-//   Store visit      = every active store, every 90 days
+//   Store visit      = every active store, every 90 days, until the 2027 plan
+//                      starts (Regions.PLAN.start, Jan 4 2027). From then on, by
+//                      tier: A monthly, B every 90 days, C twice a year; lapsed
+//                      customers (last paid order 12–24 months ago) twice a year
+//   Touches (2027)   = a Call item when a store hasn't heard from us in its
+//                      tier's window: A every 14 days, B/C/lapsed every 30
+//   Route (2027)     = 4-week rotation (Tacoma, Seattle, Southwest, North) +
+//                      Thursday East/Central day; the queue opens on this week's
 //   Samples          = store isn't buying a product CATEGORY we're currently
 //                      selling (Flower, Micro Buds, Prerolls, Infused Prerolls,
 //                      Vapes, Concentrates), and hasn't been sampled on it recently
@@ -17,7 +24,8 @@
 // Data, all read-only except the log write:
 //   OPPS_DATA / ACCOUNT_DATA  — built by sheets-loader.js (OrdersLog + SF history)
 //   Activity_Log tab          — last visit / maintenance / call / sample per store
-//   WQ Regions tab (optional) — License # → Region, for stores with no county
+//   regions.js                — region, tier and route for every store (shared
+//                               with every other tab of the CRM)
 // Checking an item off writes a visit / sample / maintenance / call entry to
 // Activity_Log (same Apps Script "log" action the account page uses), which
 // restarts that store's clock. No list to maintain by hand.
@@ -46,20 +54,9 @@
     cacheMinutes: 5
   };
 
-  var REGIONS = ['East', 'Central', 'North Sound', 'King', 'South Sound', 'Southwest'];
-  var COUNTY_REGION = {
-    'Spokane': 'East', 'Stevens': 'East', 'Pend Oreille': 'East', 'Whitman': 'East', 'Asotin': 'East',
-    'Lincoln': 'East', 'Adams': 'East', 'Ferry': 'East', 'Garfield': 'East',
-    'Chelan': 'Central', 'Douglas': 'Central', 'Grant': 'Central', 'Okanogan': 'Central', 'Kittitas': 'Central',
-    'Yakima': 'Central', 'Benton': 'Central', 'Franklin': 'Central', 'Walla Walla': 'Central', 'Columbia': 'Central',
-    'Whatcom': 'North Sound', 'Skagit': 'North Sound', 'Snohomish': 'North Sound', 'Island': 'North Sound', 'San Juan': 'North Sound',
-    'King': 'King',
-    'Pierce': 'South Sound', 'Thurston': 'South Sound', 'Kitsap': 'South Sound', 'Mason': 'South Sound',
-    'Grays Harbor': 'South Sound', 'Lewis': 'South Sound', 'Clallam': 'South Sound', 'Jefferson': 'South Sound',
-    'Clark': 'Southwest', 'Cowlitz': 'Southwest', 'Pacific': 'Southwest', 'Skamania': 'Southwest',
-    'Wahkiakum': 'Southwest', 'Klickitat': 'Southwest'
-  };
-  var UNASSIGNED = 'No area set';
+  // Regions and the 2027 plan live in regions.js so every tab uses the same names.
+  var R = window.Regions;
+  var REGIONS = R.LIST, COUNTY_REGION = R.COUNTY_REGION, UNASSIGNED = R.UNASSIGNED;
   // Activity-log types that count as contact with the store (orders, order
   // edits and task bookkeeping don't).
   // Mass sends (Campaigns tab, Share Inventory blasts) aren't one-on-one contact.
@@ -74,9 +71,9 @@
   ];
 
   // UI state
-  var ui = { kind: 'all', region: 'all', q: '', open: {} };
+  var ui = { kind: 'all', region: null, tier: 'all', q: '', open: {} }; // region null = pick default on first draw
   // Loaded state
-  var st = { log: null, logAt: 0, logLoading: false, logError: '', regionsByLicense: {}, regionsLoaded: false, localLog: [] };
+  var st = { log: null, logAt: 0, logLoading: false, logError: '', localLog: [] };
 
   // ── helpers ──────────────────────────────────────────────────────────
   function esc(s) {
@@ -106,7 +103,7 @@
     return '$' + Math.round(v);
   }
   function fmtDate(d) { return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
-  var FULFILLED = /closed.won|invoiced|delivered|sublotted|manifested/i;
+  var FULFILLED = R.FULFILLED;
 
   // Sample categories. A store "carries" a category if it bought ANY size or
   // format in it (3.5g, 7g or 28g all count as Flower). Read from the product
@@ -121,13 +118,6 @@
     if (/micro bud/.test(q)) return 'Micro Buds';
     if (/flower/.test(q)) return 'Flower';
     return null;
-  }
-
-  function regionFor(acct) {
-    var lic = String(acct.license || '').trim();
-    if (lic && st.regionsByLicense[lic]) return st.regionsByLicense[lic];
-    var c = String(acct.county || '').trim();
-    return COUNTY_REGION[c] || UNASSIGNED;
   }
 
   // ── loading ──────────────────────────────────────────────────────────
@@ -148,16 +138,8 @@
       }).filter(function (e) { return e.account && e.d; });
       st.logAt = Date.now();
     }).catch(function (e) { st.logError = 'Could not load the activity log (' + e.message + ')'; st.log = st.log || []; });
-    var pReg = fetchTab('WQ Regions').then(function (rows) {
-      var map = {};
-      rows.forEach(function (r) {
-        var lic = String(r['License #'] || r['License'] || '').trim();
-        var reg = String(r['Region'] || '').trim();
-        if (lic && reg) map[lic] = reg;
-      });
-      st.regionsByLicense = map;
-    }).catch(function () { /* tab is optional */ }).then(function () { st.regionsLoaded = true; });
-    Promise.all([pLog, pReg]).then(function () { st.logLoading = false; render(); });
+    R.load(); R.onReady(render);
+    pLog.then(function () { st.logLoading = false; render(); });
   }
 
   // ── build the queue ──────────────────────────────────────────────────
@@ -230,7 +212,13 @@
       if (!f.paidDates.length) return;
       f.paidDates.sort(function (x, y) { return x - y; });
       var last = f.paidDates[f.paidDates.length - 1];
-      if (last < c365) return; // not an active customer
+      // From the 2027 plan start, lapsed customers (last paid order 12–24 months
+      // ago) come back on the list as prospects to win back.
+      var live = R.planLive(now), lapsedCust = false;
+      if (last < c365) { if (!live || last < cut(730)) return; lapsedCust = true; }
+      var tier = lapsedCust ? 'Lapsed' : R.tierOf(name).tier;
+      var rule = live ? R.tierRule(tier) : null;
+      var tierName = tier === 'Lapsed' ? 'Lapsed customer' : 'Tier ' + tier;
       // An invoiced order can still be on its way (delivery date ahead of today).
       var nextDelivery = last > now ? last : null;
       var delivered = f.paidDates.filter(function (d) { return d <= now; });
@@ -240,6 +228,7 @@
 
       // CALL
       var reasons = [];
+      if (!lapsedCust) {
       var recent = f.paidDates.filter(function (d) { return d >= c365; });
       var uniq = []; recent.forEach(function (d) { if (!uniq.length || d - uniq[uniq.length - 1] >= dayMs()) uniq.push(d); });
       if (uniq.length >= CFG.reorderMinOrders) {
@@ -262,6 +251,14 @@
         }
       });
       Object.keys(followCats).forEach(function (c) { reasons.push('Sample follow-up: ' + c + ' sampled ' + fmtDate(followCats[c]) + ', no order since'); });
+      }
+      // 2027 plan: every store hears from us within its tier's window.
+      if (rule) {
+        var lc = lastContact[name.toLowerCase()], lcAge = lc ? daysSince(lc.d) : null;
+        if (lcAge == null || lcAge >= rule.touchDays) {
+          reasons.push('Touch due (' + tierName + ': ' + rule.touchText + '): ' + (lc ? 'last contact ' + lcAge + 'd ago' : 'no contact logged'));
+        }
+      }
       var lastCall = lastOf(name, 'call');
       // Follow-up on an email that was logged as the call: no reply and no order since.
       // Clears when they reply, order, or a real call is logged (that becomes the last call).
@@ -282,13 +279,14 @@
       // VISIT
       var lv = lastOf(name, 'visit');
       var vAge = lv ? daysSince(lv.d) : null;
-      if (vAge == null || vAge >= CFG.visitEveryDays) {
-        items.push({ kind: 'visit', reasons: [lv ? 'Last visit ' + fmtDate(lv.d) + ' (' + vAge + 'd ago)' : 'No visit logged'], overdue: vAge == null ? 9999 : vAge - CFG.visitEveryDays });
+      var visitEvery = rule ? rule.visitDays : CFG.visitEveryDays;
+      if (vAge == null || vAge >= visitEvery) {
+        items.push({ kind: 'visit', reasons: [(lv ? 'Last visit ' + fmtDate(lv.d) + ' (' + vAge + 'd ago)' : 'No visit logged') + (rule ? ' · ' + tierName + ': ' + rule.visitText : '')], overdue: vAge == null ? 9999 : vAge - visitEvery });
       }
 
-      // SAMPLES
+      // SAMPLES (active stores only)
       var ls = lastOf(name, 'sample');
-      if (!(ls && daysSince(ls.d) < CFG.sampleLogCooldownDays)) {
+      if (!lapsedCust && !(ls && daysSince(ls.d) < CFG.sampleLogCooldownDays)) {
         var missing = selling.filter(function (c) {
           var bought = f.catLast[c];
           if (bought && daysSince(bought) <= CFG.notCarriedDays) return false;
@@ -301,14 +299,14 @@
       // MAINTENANCE
       var lm = lastOf(name, 'maintenance');
       var mAge = lm ? daysSince(lm.d) : null;
-      if (mAge == null || mAge >= CFG.maintEveryDays) {
+      if (!lapsedCust && (mAge == null || mAge >= CFG.maintEveryDays)) {
         items.push({ kind: 'maintenance', reasons: [lm ? 'Last check ' + fmtDate(lm.d) + ' (' + mAge + 'd ago)' : 'Never done'], overdue: mAge == null ? 9999 : mAge - CFG.maintEveryDays, lastNotes: lm ? lm.notes : '' });
       }
 
       if (!items.length) return;
       rows.push({
         name: name, city: a.city || '', county: a.county || '', license: a.license || '',
-        region: regionFor(a), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items,
+        region: R.of(name), tier: tier, lapsed: lapsedCust, onRoute: R.onRoute(name, R.routeFor(now)), onNextRoute: R.onRoute(name, R.nextRoute(now)), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items,
         lastContact: lastContact[String(name).toLowerCase()] || null
       });
     });
@@ -337,39 +335,62 @@
     var b = build();
     var rows = b.rows;
 
-    // Counts per kind & region (before kind/region filters, after search)
+    var live = R.planLive(), route = R.routeFor(), next = R.nextRoute();
+    if (ui.region === null || (!live && ui.region === 'route') || (!next && ui.region === 'next')) ui.region = live ? 'route' : 'all';
+    function inRegion(r) {
+      return ui.region === 'all' || (ui.region === 'route' ? r.onRoute : ui.region === 'next' ? r.onNextRoute : r.region === ui.region);
+    }
+    function inTier(r) { return ui.tier === 'all' || r.tier === ui.tier; }
+    function hasKind(r) { return ui.kind === 'all' || r.items.some(function (it) { return it.kind === ui.kind; }); }
+
+    // Counts per kind, region and tier (each ignores its own filter, after search)
     var q = ui.q.toLowerCase();
-    var searched = rows.filter(function (r) { return !q || (r.name + ' ' + r.city + ' ' + r.county).toLowerCase().indexOf(q) >= 0; });
+    var searched = rows.filter(function (r) { return !q || (r.name + ' ' + r.city + ' ' + r.county).toLowerCase().indexOf(q) >= 0 || R.matchQuery(r.name, q); });
     var kindCount = { all: 0 }; KINDS.forEach(function (k) { kindCount[k.id] = 0; });
-    var regionCount = { all: 0 };
+    var regionCount = { all: 0, route: 0, next: 0 };
+    var tierCount = { all: 0 };
     searched.forEach(function (r) {
-      var inRegion = ui.region === 'all' || r.region === ui.region;
-      if (inRegion) { kindCount.all++; r.items.forEach(function (it) { kindCount[it.kind]++; }); }
-      var hasKind = ui.kind === 'all' || r.items.some(function (it) { return it.kind === ui.kind; });
-      if (hasKind) { regionCount.all++; regionCount[r.region] = (regionCount[r.region] || 0) + 1; }
+      if (inRegion(r) && inTier(r)) { kindCount.all++; r.items.forEach(function (it) { kindCount[it.kind]++; }); }
+      if (hasKind(r) && inTier(r)) {
+        regionCount.all++; regionCount[r.region] = (regionCount[r.region] || 0) + 1;
+        if (r.onRoute) regionCount.route++;
+        if (r.onNextRoute) regionCount.next++;
+      }
+      if (hasKind(r) && inRegion(r)) { tierCount.all++; tierCount[r.tier] = (tierCount[r.tier] || 0) + 1; }
     });
-    var shown = searched.filter(function (r) {
-      return (ui.region === 'all' || r.region === ui.region) && (ui.kind === 'all' || r.items.some(function (it) { return it.kind === ui.kind; }));
-    });
+    var shown = searched.filter(function (r) { return inRegion(r) && inTier(r) && hasKind(r); });
 
     var h = '';
     if (st.logError) h += '<div class="wq-warn">' + esc(st.logError) + '. Visits, maintenance and calls may show as due when they aren\'t.</div>';
+    h += planBanner(live, route, next);
 
     // Kind chips
     h += '<div class="wq-bar"><div class="wq-chips">';
     h += chip('kind', 'all', 'All', kindCount.all, ui.kind === 'all');
     KINDS.forEach(function (k) { h += chip('kind', k.id, k.label, kindCount[k.id], ui.kind === k.id); });
     h += '</div>';
-    h += '<div class="wq-tools"><input type="text" class="wq-search" placeholder="Search store or city…" value="' + esc(ui.q) + '" oninput="WorkQueue.search(this.value)">'
+    h += '<div class="wq-tools"><input type="text" class="wq-search" placeholder="Search store, city or region…" value="' + esc(ui.q) + '" oninput="WorkQueue.search(this.value)">'
       + '<button class="wq-btn" onclick="WorkQueue.reload()">Refresh</button></div></div>';
 
     // Region chips
     var regs = REGIONS.concat(regionCount[UNASSIGNED] ? [UNASSIGNED] : []);
-    h += '<div class="wq-chips wq-regions">' + chip('region', 'all', 'All areas', regionCount.all, ui.region === 'all');
+    // Route views list the Mon–Wed trip region first, then the Thursday day trip.
+    var wk = ui.region === 'route' ? route : ui.region === 'next' ? next : null;
+    var groupOrder = wk ? [wk.west].concat(regs.filter(function (g) { return g !== wk.west; })) : regs;
+    h += '<div class="wq-chips wq-regions">';
+    if (route) h += chip('region', 'route', 'This week: ' + route.name, regionCount.route, ui.region === 'route');
+    if (next) h += chip('region', 'next', 'Next week: ' + next.name, regionCount.next, ui.region === 'next');
+    h += chip('region', 'all', 'All areas', regionCount.all, ui.region === 'all');
     regs.forEach(function (r) { h += chip('region', r, r, regionCount[r] || 0, ui.region === r); });
     h += '</div>';
 
-    h += '<div class="wq-sub">' + shown.length + ' stores · active = paid order in the last 12 months · products currently selling: ' + esc(b.selling.join(', ')) + '</div>';
+    // Tier chips (2027 plan tiers, shown before the plan starts too)
+    h += '<div class="wq-chips wq-regions">' + chip('tier', 'all', 'All tiers', tierCount.all, ui.tier === 'all');
+    R.PLAN.tiers.forEach(function (t) { h += chip('tier', t.id, 'Tier ' + t.id, tierCount[t.id] || 0, ui.tier === t.id); });
+    if (live) h += chip('tier', 'Lapsed', 'Lapsed customers', tierCount.Lapsed || 0, ui.tier === 'Lapsed');
+    h += '</div>';
+
+    h += '<div class="wq-sub">' + shown.length + ' stores · active = paid order in the last 12 months · tiers by last-12-month revenue: A $40K+, B $10K–$40K, C under $10K · products currently selling: ' + esc(b.selling.join(', ')) + '</div>';
 
     if (!shown.length) {
       h += '<div class="wq-empty">Nothing due here.</div>';
@@ -379,7 +400,7 @@
     // Group by region → city, stores by revenue
     var byRegion = {};
     shown.forEach(function (r) { (byRegion[r.region] = byRegion[r.region] || []).push(r); });
-    regs.forEach(function (reg) {
+    groupOrder.forEach(function (reg) {
       var list = byRegion[reg]; if (!list) return;
       var rev = list.reduce(function (s, r) { return s + r.rev12; }, 0);
       h += '<div class="wq-region"><div class="wq-region-hdr">' + esc(reg) + '<span>' + list.length + ' stores · ' + money(rev) + ' last 12 mo</span></div>';
@@ -394,6 +415,20 @@
       h += '</div>';
     });
     root.innerHTML = h;
+  }
+
+  function wkDate(d, plus) { var x = new Date(d.getTime() + (plus || 0) * dayMs()); return x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+  function planBanner(live, route, next) {
+    if (!live) {
+      var start = R.PLAN.start;
+      return '<div class="wq-plan">2027 plan starts <b>' + esc(fmtDate(start)) + '</b>. From then on the queue runs on the plan: store visits by tier '
+        + '(A monthly, B every 90 days, C twice a year), a touch every other week for A stores and monthly for the rest, lapsed customers back on the list, '
+        + 'and the 4-week route rotation. Until then, every active store is due a visit every 90 days. Tiers below are live now.</div>';
+    }
+    var h = '<div class="wq-plan"><b>Week ' + route.week + ' of 4 · ' + esc(route.name) + '</b> (' + wkDate(route.monday) + '–' + wkDate(route.monday, 4) + '): '
+      + esc(route.west) + ' Mon–Wed · Thursday: ' + esc(route.thu.label) + ' · Friday: office and calls.';
+    if (next) h += '<span class="wq-faint"> Next week: ' + esc(next.name) + ' (' + esc(next.west) + ', Thursday ' + esc(next.thu.label) + '). Book A and B stops on Friday.</span>';
+    return h + '</div>';
   }
 
   function titleCase(s) { return /^[A-Z\s.'-]+$/.test(s) ? s.toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }) : s; }
@@ -433,7 +468,7 @@
     var items = r.items.filter(function (it) { return ui.kind === 'all' || it.kind === ui.kind; });
     var h = '<div class="wq-row">';
     h += '<div class="wq-store"><a onclick="WorkQueue.openAccount(\'' + jsq(r.name) + '\')">' + esc(r.name) + '</a>'
-      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last delivery ' + fmtDate(r.lastOrder) + ' (' + Math.max(0, daysSince(r.lastOrder)) + 'd)'
+      + '<div class="wq-meta">' + (r.tier ? '<span class="rg-tier rg-tier-' + r.tier.toLowerCase() + '">' + (r.tier === 'Lapsed' ? 'Lapsed' : 'Tier ' + r.tier) + '</span> ' : '') + money(r.rev12) + ' last 12 mo · last delivery ' + fmtDate(r.lastOrder) + ' (' + Math.max(0, daysSince(r.lastOrder)) + 'd)'
       + (r.nextDelivery ? ' · next delivery ' + fmtDate(r.nextDelivery) : '') + '</div>'
       + lastContactLine(r.lastContact)
       + contactsLine(r.name)
