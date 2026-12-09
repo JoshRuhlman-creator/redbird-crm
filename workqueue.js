@@ -398,7 +398,9 @@
     if (!c) return '<div class="wq-last wq-faint">Last contact: none logged</div>';
     var age = daysSince(c.d), when = age <= 0 ? 'today' : age === 1 ? 'yesterday' : age + 'd ago';
     var note = String(c.notes || '').replace(/\s+/g, ' ').trim();
-    return '<div class="wq-last' + (age > 30 ? ' wq-stale' : '') + '" title="' + esc(note) + '">Last contact: <b>' + esc(CONTACT_TYPES[c.type] || c.type) + '</b> · '
+    // Replies logged from the inbox (apps-script/InboxLogger.gs) read "Email received from …".
+    var label = /^email received from/i.test(note) ? 'Email reply' : (CONTACT_TYPES[c.type] || c.type);
+    return '<div class="wq-last' + (age > 30 ? ' wq-stale' : '') + '" title="' + esc(note) + '">Last contact: <b>' + esc(label) + '</b> · '
       + esc(fmtDate(c.d)) + ' (' + when + ')' + (c.user ? ' · ' + esc(c.user) : '')
       + (note ? '<div class="wq-last-note">' + esc(note.length > 90 ? note.slice(0, 90) + '…' : note) + '</div>' : '') + '</div>';
   }
