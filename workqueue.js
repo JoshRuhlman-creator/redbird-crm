@@ -37,6 +37,7 @@
     sampleFollowDays: 14,     // call this long after a sample goes out…
     sampleFollowWindow: 60,   // …until the sample is this old
     callQuietDays: 14,        // a logged call clears the Call item for this long
+    emailNoReplyDays: 2,      // an email logged as the call, with no reply or order this many days later, flags a follow-up call
     notCarriedDays: 120,      // "not buying" = no paid order of the product in this window
     sampleCooldownDays: 60,   // don't re-suggest a product sampled in this window
     sampleLogCooldownDays: 30,// a logged sample drop clears the Samples item for this long
@@ -170,7 +171,7 @@
     // Per-account order facts
     var facts = {};
     function F(name) {
-      return facts[name] || (facts[name] = { paidDates: [], rev12: 0, rev90: 0, revPrior90: 0, catLast: {}, samples: [] });
+      return facts[name] || (facts[name] = { paidDates: [], rev12: 0, rev90: 0, revPrior90: 0, catLast: {}, samples: [], lastPlaced: null });
     }
     var sellingStores = {}; // cat -> {acct:true}
     O.forEach(function (o) {
@@ -192,6 +193,12 @@
           if (d >= cut(CFG.sellingWindowDays)) (sellingStores[cat] = sellingStores[cat] || {})[name] = true;
         }
       });
+      // When the order was placed (submitted date), for "has the store ordered since we emailed?".
+      // Any live order counts, delivered or not.
+      if (!o.isSample && o.r > 0 && !/cancel|lost|void/i.test(o.s || '')) {
+        var placed = parseD(o.sd || o.d || o.dd);
+        if (placed && (!f.lastPlaced || placed > f.lastPlaced)) f.lastPlaced = placed;
+      }
       if (o.isSample || !fulfilled || !(o.r > 0)) return;
       f.paidDates.push(d);
       if (d >= c365) f.rev12 += o.r;
@@ -205,12 +212,14 @@
     // Last logged activity per account + type
     var lastContact = {}; // most recent touch of any kind (call, email, visit, …)
     var lastLog = {};
+    var lastReply = {};   // most recent email received from the store (inbox logger)
     (st.log || []).concat(st.localLog).forEach(function (e) {
       // Store names compared without case: entries can come from the account page,
       // the queue, or the inbox logger, which may spell capitals differently.
       var acct = String(e.account).toLowerCase();
       var k = acct + '|' + e.type;
       if (!lastLog[k] || e.d > lastLog[k].d) lastLog[k] = e;
+      if (e.type === 'email' && /^email received from/i.test(e.notes || '') && (!lastReply[acct] || e.d > lastReply[acct].d)) lastReply[acct] = e;
       if (CONTACT_TYPES[e.type] && !MASS_SEND.test(e.notes || '') && (!lastContact[acct] || e.d > lastContact[acct].d)) lastContact[acct] = e;
     });
     function lastOf(name, type) { return lastLog[String(name).toLowerCase() + '|' + type] || null; }
@@ -254,7 +263,19 @@
       });
       Object.keys(followCats).forEach(function (c) { reasons.push('Sample follow-up: ' + c + ' sampled ' + fmtDate(followCats[c]) + ', no order since'); });
       var lastCall = lastOf(name, 'call');
-      if (reasons.length && !(lastCall && daysSince(lastCall.d) < CFG.callQuietDays)) {
+      // Follow-up on an email that was logged as the call: no reply and no order since.
+      // Clears when they reply, order, or a real call is logged (that becomes the last call).
+      var noReply = false;
+      if (lastCall && /email instead of (a )?call/i.test(lastCall.notes || '')) {
+        var sent = lastCall.d, sentDay = new Date(sent.getFullYear(), sent.getMonth(), sent.getDate());
+        var reply = lastReply[name.toLowerCase()];
+        if (daysSince(sentDay) >= CFG.emailNoReplyDays && !(reply && reply.d > sent) && !(f.lastPlaced && f.lastPlaced >= sentDay)) {
+          var subj = (String(lastCall.notes).match(/Subject:\s*(.+)$/) || [])[1];
+          reasons.unshift('No reply to ' + fmtDate(sent) + ' email' + (subj ? ' (' + subj.trim() + ')' : '') + ', no order since');
+          noReply = true;
+        }
+      }
+      if (reasons.length && (noReply || !(lastCall && daysSince(lastCall.d) < CFG.callQuietDays))) {
         items.push({ kind: 'call', reasons: reasons, overdue: dsl });
       }
 
