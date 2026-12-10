@@ -881,6 +881,25 @@ function doGet(e) {
       }, callback);
     }
 
+    // ── EMAIL DRAFTS — the CRM draft hopper (see the EMAIL DRAFTS section below) ──
+    if (action === 'listEmailDrafts') {
+      var edWant = String(params.status || 'all').toLowerCase();
+      var edRows = readEmailDrafts().filter(function(d) { return edWant === 'all' || d.status === edWant; });
+      edRows.sort(function(a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+      var edOut = edRows.slice(0, 200).map(function(d) {
+        var o = {};
+        Object.keys(d).forEach(function(k) { if (k !== '_row') o[k] = d[k]; });
+        return o;
+      });
+      return buildResponse({ ok: true, drafts: edOut, count: edOut.length }, callback);
+    }
+    if (action === 'generateMarketDraft') {
+      return buildResponse(generateWeeklyMarketDraft(), callback);
+    }
+    if (action === 'setEmailDraftStatus') {
+      return buildResponse(setEmailDraftStatus(params.id, params.status, params.user, params.sentCount, params.failedCount), callback);
+    }
+
     if (action === 'log') {
       var account = (params.account || '').trim();
       var type    = (params.type    || '').trim();
@@ -960,6 +979,426 @@ function doGet(e) {
   } catch(err) {
     return buildResponse({ ok: false, error: err.toString() }, callback);
   }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  EMAIL DRAFTS — the CRM "draft hopper"
+//
+//  One row per draft in the "Email Drafts" tab of CRM Master. Anything
+//  can drop a draft in: the CRM composer, a scheduled generator in this
+//  project (call addEmailDraft), or a row typed or appended straight into
+//  the sheet. Nothing here sends email. A draft goes out only when
+//  someone opens it in the CRM and presses Approve & Send.
+//
+//  To drop a draft in by hand, fill in Subject and Body (and Audience,
+//  or leave it blank for all contacts). The ID, date and status are
+//  filled in automatically the next time the CRM reads the tab.
+//
+//  Status:  pending → sending → sent        (or discarded)
+// ══════════════════════════════════════════════════════════════
+const EMAIL_DRAFTS_TAB = 'Email Drafts';
+const EMAIL_DRAFT_HEADERS = [
+  'Draft ID', 'Created At', 'Source', 'Status', 'Subject', 'Body', 'Buttons JSON',
+  'Audience', 'Recipients JSON', 'Notes', 'Updated At', 'Reviewed By', 'Sent At', 'Sent Count', 'Failed Count'
+];
+// Sheet header → field name used by the CRM
+const EMAIL_DRAFT_FIELDS = {
+  'draft id': 'id', 'created at': 'createdAt', 'source': 'source', 'status': 'status', 'subject': 'subject',
+  'body': 'body', 'buttons json': 'buttons', 'audience': 'audience', 'recipients json': 'recipients',
+  'notes': 'notes', 'updated at': 'updatedAt', 'reviewed by': 'reviewedBy', 'sent at': 'sentAt',
+  'sent count': 'sentCount', 'failed count': 'failedCount'
+};
+
+function getEmailDraftsSheet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(EMAIL_DRAFTS_TAB);
+  if (!sheet) {
+    sheet = ss.insertSheet(EMAIL_DRAFTS_TAB);
+    sheet.getRange(1, 1, 1, EMAIL_DRAFT_HEADERS.length).setValues([EMAIL_DRAFT_HEADERS]);
+    styleHeader(sheet, EMAIL_DRAFT_HEADERS.length);
+    sheet.setFrozenRows(1);
+    sheet.setColumnWidth(1, 170); sheet.setColumnWidth(2, 150); sheet.setColumnWidth(3, 130);
+    sheet.setColumnWidth(4, 90);  sheet.setColumnWidth(5, 280); sheet.setColumnWidth(6, 420);
+    sheet.setColumnWidth(8, 110); sheet.setColumnWidth(10, 260);
+    return sheet;
+  }
+  // Add any column the tab is missing (never moves or renames existing ones).
+  var have = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0]
+    .map(function(h) { return String(h).trim().toLowerCase(); });
+  EMAIL_DRAFT_HEADERS.forEach(function(h) {
+    if (have.indexOf(h.toLowerCase()) === -1) {
+      var col = sheet.getLastColumn() + 1;
+      sheet.getRange(1, col).setValue(h).setBackground('#C8102E').setFontColor('#FFFFFF').setFontWeight('bold');
+      have.push(h.toLowerCase());
+    }
+  });
+  return sheet;
+}
+
+function _draftStamp(d) {
+  return Utilities.formatDate(d || new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss');
+}
+function _draftNewId() {
+  return 'D-' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd-HHmmss') + '-' + Math.floor(Math.random() * 900 + 100);
+}
+function _draftCell(v) {
+  if (v instanceof Date) return _draftStamp(v);
+  return v === null || v === undefined ? '' : v;
+}
+// Column positions by header name, so columns can be reordered in the sheet.
+function _draftCols(sheet) {
+  var cols = {};
+  sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].forEach(function(h, i) {
+    var f = EMAIL_DRAFT_FIELDS[String(h).trim().toLowerCase()];
+    if (f && cols[f] === undefined) cols[f] = i;
+  });
+  return cols;
+}
+function _draftParseJson(v, fallback) {
+  if (!v) return fallback;
+  try { var p = JSON.parse(String(v)); return p === null ? fallback : p; } catch (e) { return fallback; }
+}
+
+// Every draft row as an object (plus _row = its sheet row). Rows dropped in
+// by hand get their missing ID / date / status filled in here.
+function readEmailDrafts() {
+  var sheet = getEmailDraftsSheet();
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var cols = _draftCols(sheet);
+  var width = sheet.getLastColumn();
+  var values = sheet.getRange(2, 1, last - 1, width).getValues();
+  var out = [];
+  values.forEach(function(row, i) {
+    function get(f) { return cols[f] === undefined ? '' : _draftCell(row[cols[f]]); }
+    var subject = String(get('subject')).trim(), body = String(get('body')).trim();
+    if (!subject && !body) return;                      // blank row
+    var d = {};
+    Object.keys(cols).forEach(function(f) { d[f] = get(f); });
+    var fix = {};
+    if (!String(d.id).trim())        { d.id = _draftNewId() + '-' + (i + 2); fix.id = d.id; }
+    if (!String(d.createdAt).trim()) { d.createdAt = _draftStamp(); fix.createdAt = d.createdAt; }
+    if (!String(d.status).trim())    { d.status = 'pending'; fix.status = 'pending'; }
+    Object.keys(fix).forEach(function(f) { if (cols[f] !== undefined) sheet.getRange(i + 2, cols[f] + 1).setValue(fix[f]); });
+    d.id = String(d.id).trim();
+    d.status = String(d.status).trim().toLowerCase();
+    d.source = String(d.source || '').trim() || 'manual';
+    d.audience = String(d.audience || '').trim().toLowerCase() || 'all-contacts';
+    d.subject = subject;
+    d.body = String(get('body'));
+    d.buttons = _draftParseJson(d.buttons, []);
+    d.recipients = _draftParseJson(d.recipients, []);
+    d.sentCount = parseInt(d.sentCount, 10) || 0;
+    d.failedCount = parseInt(d.failedCount, 10) || 0;
+    d._row = i + 2;
+    out.push(d);
+  });
+  return out;
+}
+
+// Add a draft to the hopper. Returns its ID.
+// Generators call this:  addEmailDraft({ source:'cultivera-weekly', subject:'…', body:'…', audience:'all-contacts', notes:'…' })
+function addEmailDraft(d) {
+  d = d || {};
+  var sheet = getEmailDraftsSheet();
+  var cols = _draftCols(sheet);
+  var row = [];
+  for (var c = 0; c < sheet.getLastColumn(); c++) row.push('');
+  var id = _draftNewId(), now = _draftStamp();
+  var values = {
+    id: id, createdAt: now, updatedAt: now, status: 'pending',
+    source: d.source || 'manual',
+    subject: d.subject || '', body: d.body || '',
+    buttons: d.buttons && d.buttons.length ? JSON.stringify(d.buttons) : '',
+    audience: d.audience || 'all-contacts',
+    recipients: d.recipients && d.recipients.length ? JSON.stringify(d.recipients) : '',
+    notes: d.notes || ''
+  };
+  Object.keys(values).forEach(function(f) { if (cols[f] !== undefined) row[cols[f]] = values[f]; });
+  sheet.appendRow(row);
+  return id;
+}
+
+// Create a draft (no id) or save edits to one that is still pending.
+function saveEmailDraft(d, user) {
+  d = d || {};
+  if (!String(d.subject || '').trim() && !String(d.body || '').trim()) return { ok: false, error: 'A draft needs a subject or a body.' };
+  if (!d.id) return { ok: true, id: addEmailDraft(d), created: true };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var hit = readEmailDrafts().filter(function(x) { return x.id === String(d.id); })[0];
+    if (!hit) return { ok: false, error: 'That draft is no longer in the hopper.' };
+    if (hit.status !== 'pending') return { ok: false, error: 'That draft is already ' + hit.status + ' and can no longer be edited.' };
+    var sheet = getEmailDraftsSheet(), cols = _draftCols(sheet);
+    var values = { updatedAt: _draftStamp(), reviewedBy: user || '' };
+    if (d.subject !== undefined)    values.subject = d.subject;
+    if (d.body !== undefined)       values.body = d.body;
+    if (d.buttons !== undefined)    values.buttons = d.buttons && d.buttons.length ? JSON.stringify(d.buttons) : '';
+    if (d.audience !== undefined)   values.audience = d.audience;
+    if (d.recipients !== undefined) values.recipients = d.recipients && d.recipients.length ? JSON.stringify(d.recipients) : '';
+    if (d.notes !== undefined)      values.notes = d.notes;
+    Object.keys(values).forEach(function(f) { if (cols[f] !== undefined) sheet.getRange(hit._row, cols[f] + 1).setValue(values[f]); });
+    return { ok: true, id: hit.id, created: false };
+  } finally { lock.releaseLock(); }
+}
+
+// Move a draft between statuses. "sending" is the claim taken right before a
+// send starts; it is refused unless the draft is still pending, so the same
+// draft cannot be sent twice from two browsers.
+function setEmailDraftStatus(id, status, user, sentCount, failedCount) {
+  status = String(status || '').toLowerCase();
+  var allowed = {
+    sending:   ['pending'],
+    sent:      ['sending', 'pending'],
+    discarded: ['pending', 'sending'],
+    pending:   ['sending', 'discarded']
+  };
+  if (!allowed[status]) return { ok: false, error: 'Unknown status: ' + status };
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var hit = readEmailDrafts().filter(function(x) { return x.id === String(id); })[0];
+    if (!hit) return { ok: false, error: 'That draft is no longer in the hopper.' };
+    if (allowed[status].indexOf(hit.status) === -1) {
+      return { ok: false, error: 'That draft is already ' + hit.status + '.', status: hit.status };
+    }
+    var sheet = getEmailDraftsSheet(), cols = _draftCols(sheet);
+    var values = { status: status, updatedAt: _draftStamp(), reviewedBy: user || '' };
+    if (status === 'sent') {
+      values.sentAt = _draftStamp();
+      values.sentCount = parseInt(sentCount, 10) || 0;
+      values.failedCount = parseInt(failedCount, 10) || 0;
+    }
+    Object.keys(values).forEach(function(f) { if (cols[f] !== undefined) sheet.getRange(hit._row, cols[f] + 1).setValue(values[f]); });
+    return { ok: true, id: hit.id, status: status };
+  } finally { lock.releaseLock(); }
+}
+
+// Run once from the editor to check the tab and add a sample draft to the hopper.
+function TEST_addEmailDraft() {
+  var id = addEmailDraft({
+    source: 'test',
+    subject: 'Test draft from Apps Script',
+    body: 'Hi {name},\n\nThis is a test draft sitting in the hopper. Discard it from the CRM.\n\nNEW STRAINS\n- Example Strain: Flower 3.5g · Micro Buds 14g\n- Second Example: Pre-rolls 10pk',
+    audience: 'all-contacts',
+    notes: 'Created by TEST_addEmailDraft. Safe to discard.'
+  });
+  Logger.log('Added draft ' + id);
+}
+// ══════════════════════════════════════════════════════════════════════════════
+// WEEKLY MARKET UPDATE — builds a draft for the CRM draft hopper. Never sends.
+//
+// What goes in:  every harvest whose Status is "Drying" on the Summary tab of
+//                Processing 2.0 (these are the strains open for pre-order).
+// Delivery date: the harvest's "Week Of" date + 7 days.
+// Genetics/type: the Cultivation Overview tab (Strain / Genetics / Type columns).
+// Strain art:    <MARKET_THUMB_BASE><strain-name>.png, used only if that file
+//                is really there; otherwise beta-buds.png if present, else no picture.
+//
+// A harvest already listed in an earlier market draft (pending or sent) is not
+// "new" again: it moves to the "still open" section. No new harvests = no draft.
+//
+// Run installWeeklyMarketDraftTrigger() once to schedule it (Mondays, 7am).
+// ══════════════════════════════════════════════════════════════════════════════
+var MARKET_PROCESSING_ID  = '1uhHDmimV8QyvyqjRomLEXAM5w2tFqsF7c8GcgYgNCBk';   // Processing 2.0
+var MARKET_PROCESSING_TAB = 'Summary';
+var MARKET_CULT_ID        = '1UVNIp5DWbTabg21fGdABFP6KYAw4qNgU3M852LE6JhY';   // Cultivation Overview
+var MARKET_CULT_TAB       = 'Cultivation Overview';
+var MARKET_STATUS         = 'Drying';
+var MARKET_DELIVERY_DAYS  = 7;
+var MARKET_THUMB_BASE     = 'https://joshruhlman-creator.github.io/redbird-crm/thumbs/';
+var MARKET_THUMB_FALLBACK = 'beta-buds';
+var MARKET_SOURCE         = 'market-weekly';
+// Name on the sheets → name customers see. Looked up on the sheets by the old
+// name; shown in the email (and matched to art) by the new one.
+var MARKET_STRAIN_RENAMES = { 'Colonel Crunch': 'Blue Lobster' };
+
+function _mktKey(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+function _mktSlug(s) {
+  return String(s || '').trim().toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+// "12/21/2026" or a Date → Date at local midnight (null if unreadable).
+function _mktDate(v) {
+  if (v instanceof Date) return isNaN(v.getTime()) ? null : new Date(v.getFullYear(), v.getMonth(), v.getDate());
+  var m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{2,4})\s*$/.exec(String(v || ''));
+  if (m) return new Date(m[3].length === 2 ? 2000 + parseInt(m[3], 10) : parseInt(m[3], 10), parseInt(m[1], 10) - 1, parseInt(m[2], 10));
+  m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(v || ''));
+  if (m) return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+  return null;
+}
+function _mktIso(d) {
+  function p(n) { return (n < 10 ? '0' : '') + n; }
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+function _mktDayLabel(d) {
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + (d.getMonth() + 1) + '/' + d.getDate();
+}
+// Finds the header row (the first of the top rows holding every wanted name)
+// and returns { row: 0-based index, col: { name: 0-based column } }, or null.
+function _mktHeader(values, names) {
+  for (var r = 0; r < Math.min(values.length, 12); r++) {
+    var col = {}, row = values[r].map(function(v) { return _mktKey(v); });
+    var all = names.every(function(n) { var i = row.indexOf(_mktKey(n)); if (i >= 0) col[n] = i; return i >= 0; });
+    if (all) return { row: r, col: col };
+  }
+  return null;
+}
+
+// Harvests currently drying: [{ key, strain (sheet name), weekOf, delivery, totes }]
+function readMarketHarvests() {
+  var sh = SpreadsheetApp.openById(MARKET_PROCESSING_ID).getSheetByName(MARKET_PROCESSING_TAB);
+  if (!sh) throw new Error('Processing 2.0 has no "' + MARKET_PROCESSING_TAB + '" tab.');
+  var values = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 12)).getDisplayValues();
+  var h = _mktHeader(values, ['Week Of', 'Strain', 'Status']);
+  if (!h) throw new Error('Could not find the Week Of / Strain / Status headers on the Processing 2.0 Summary tab.');
+  var totesCol = values[h.row].map(function(v) { return _mktKey(v); }).indexOf('totes');
+  var out = [], seen = {};
+  for (var r = h.row + 1; r < values.length; r++) {
+    var row = values[r];
+    if (_mktKey(row[h.col['Status']]) !== _mktKey(MARKET_STATUS)) continue;
+    var strain = String(row[h.col['Strain']] || '').trim();
+    var weekOf = _mktDate(row[h.col['Week Of']]);
+    if (!strain || !weekOf) continue;
+    var key = _mktIso(weekOf) + '|' + strain;
+    if (seen[key]) continue;
+    seen[key] = true;
+    var delivery = new Date(weekOf.getFullYear(), weekOf.getMonth(), weekOf.getDate() + MARKET_DELIVERY_DAYS);
+    out.push({ key: key, strain: strain, weekOf: weekOf, delivery: delivery, totes: totesCol >= 0 ? String(row[totesCol] || '').trim() : '' });
+  }
+  return out;
+}
+
+// { 'strain name (lowercase)': { genetics, type } } from Cultivation Overview.
+function readStrainGenetics() {
+  var sh = SpreadsheetApp.openById(MARKET_CULT_ID).getSheetByName(MARKET_CULT_TAB);
+  if (!sh) throw new Error('Cultivation Overview has no "' + MARKET_CULT_TAB + '" tab.');
+  var values = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 8)).getDisplayValues();
+  var h = _mktHeader(values, ['Strain', 'Genetics', 'Type']);
+  if (!h) throw new Error('Could not find the Strain / Genetics / Type headers on the Cultivation Overview tab.');
+  var map = {};
+  for (var r = h.row + 1; r < values.length; r++) {
+    var name = _mktKey(values[r][h.col['Strain']]);
+    if (!name || name === 'open' || map[name]) continue;
+    map[name] = { genetics: String(values[r][h.col['Genetics']] || '').trim(), type: String(values[r][h.col['Type']] || '').trim() };
+  }
+  return map;
+}
+
+// The hosted picture for a strain, or '' when there is none.
+var _MKT_THUMB_SEEN = {};
+function _mktUrlExists(url) {
+  if (_MKT_THUMB_SEEN[url] !== undefined) return _MKT_THUMB_SEEN[url];
+  var ok = false;
+  try { ok = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true }).getResponseCode() === 200; } catch (e) { ok = false; }
+  _MKT_THUMB_SEEN[url] = ok;
+  return ok;
+}
+function marketThumbUrl(displayName) {
+  var own = MARKET_THUMB_BASE + _mktSlug(displayName) + '.png';
+  if (_mktUrlExists(own)) return own;
+  var fb = MARKET_THUMB_BASE + MARKET_THUMB_FALLBACK + '.png';
+  return _mktUrlExists(fb) ? fb : '';
+}
+
+// Harvest keys already listed in a market draft that is pending, sending or sent.
+function _mktAnnouncedKeys() {
+  var done = {};
+  readEmailDrafts().forEach(function(d) {
+    if (d.source !== MARKET_SOURCE || d.status === 'discarded') return;
+    var m = /Harvests:\s*(.+)$/m.exec(String(d.notes || ''));
+    if (m) m[1].split(';').forEach(function(k) { k = k.trim(); if (k) done[k] = true; });
+  });
+  return done;
+}
+
+// Builds the subject, body and notes without touching the hopper.
+//   → { ok, subject, body, notes, newCount, stillCount, missingGenetics:[...], noArt:[...] }
+function buildWeeklyMarketDraft() {
+  var harvests = readMarketHarvests();
+  var genetics = readStrainGenetics();
+  var announced = _mktAnnouncedKeys();
+  var missing = [], noArt = [];
+
+  function line(h) {
+    var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
+    var g = genetics[_mktKey(h.strain)] || genetics[_mktKey(show)] || { genetics: '', type: '' };
+    if (!g.genetics) missing.push(show);
+    var detail = [g.genetics, g.type].filter(function(x) { return x; }).join(' · ');
+    var thumb = marketThumbUrl(show);
+    if (!thumb || thumb.indexOf('/' + MARKET_THUMB_FALLBACK + '.png') >= 0) noArt.push(show);
+    return '- ' + show + (detail ? ': ' + detail : '') + (thumb ? ' | ' + thumb : '');
+  }
+  function sections(list, label) {
+    var byDay = {}, order = [];
+    function shown(h) { return MARKET_STRAIN_RENAMES[h.strain] || h.strain; }
+    list.sort(function(a, b) { return a.delivery - b.delivery || shown(a).localeCompare(shown(b)); });
+    list.forEach(function(h) {
+      var k = _mktIso(h.delivery);
+      if (!byDay[k]) { byDay[k] = { day: h.delivery, rows: [], names: {} }; order.push(k); }
+      var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
+      if (byDay[k].names[show]) return;                  // same strain twice in one delivery week
+      byDay[k].names[show] = true;
+      byDay[k].rows.push(line(h));
+    });
+    return order.map(function(k) {
+      return label + ' ' + _mktDayLabel(byDay[k].day).toUpperCase() + '\n' + byDay[k].rows.join('\n');
+    }).join('\n\n');
+  }
+
+  var fresh = harvests.filter(function(h) { return !announced[h.key]; });
+  var still = harvests.filter(function(h) { return announced[h.key]; });
+  if (!fresh.length) return { ok: true, newCount: 0, stillCount: still.length, skipped: 'No new drying harvests since the last market update.' };
+
+  var first = fresh.slice().sort(function(a, b) { return a.delivery - b.delivery; })[0].delivery;
+  var body = 'Hi {name},\n\nNew strains are in the dry room and open for pre-order on the Cultivera marketplace.\n\n'
+    + sections(fresh, 'NEW · DELIVERING');
+  if (still.length) body += '\n\n' + sections(still, 'STILL OPEN · DELIVERING');
+  body += '\n\nReply to this email or reach out to your rep to lock in your order.';
+
+  var notes = 'Auto-built from Processing 2.0 (status ' + MARKET_STATUS + '). '
+    + fresh.length + ' new, ' + still.length + ' still open. Totes: '
+    + harvests.map(function(h) { return (MARKET_STRAIN_RENAMES[h.strain] || h.strain) + ' ' + (h.totes || '?'); }).join(', ') + '.'
+    + (missing.length ? ' No genetics found for: ' + missing.join(', ') + '.' : '')
+    + (noArt.length ? ' No strain art for: ' + noArt.join(', ') + '.' : '')
+    + '\nHarvests: ' + harvests.map(function(h) { return h.key; }).join('; ');
+
+  return {
+    ok: true, newCount: fresh.length, stillCount: still.length, missingGenetics: missing, noArt: noArt,
+    subject: 'New strains on the Redbird menu · delivering ' + _mktDayLabel(first),
+    body: body, notes: notes
+  };
+}
+
+// Builds this week's update and drops it into the hopper as a pending draft.
+// This is what the weekly trigger and the CRM button run.
+function generateWeeklyMarketDraft() {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var b = buildWeeklyMarketDraft();
+    if (!b.ok || !b.newCount) { Logger.log(b.skipped || b.error); return { ok: true, created: false, message: b.skipped || '' }; }
+    var id = addEmailDraft({ source: MARKET_SOURCE, subject: b.subject, body: b.body, audience: 'all-contacts', notes: b.notes });
+    Logger.log('Added market draft ' + id);
+    return { ok: true, created: true, id: id, newCount: b.newCount, stillCount: b.stillCount, missingGenetics: b.missingGenetics, noArt: b.noArt };
+  } catch (e) {
+    Logger.log('Market draft failed: ' + e);
+    return { ok: false, error: String(e && e.message || e) };
+  } finally { lock.releaseLock(); }
+}
+
+// Run once from the editor: schedules the weekly draft (Mondays, 7am script time).
+function installWeeklyMarketDraftTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === 'generateWeeklyMarketDraft') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('generateWeeklyMarketDraft').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
+}
+
+// Run from the editor to see what the next update would say. Writes nothing.
+function TEST_previewWeeklyMarketDraft() {
+  var b = buildWeeklyMarketDraft();
+  Logger.log(b.newCount ? b.subject + '\n\n' + b.body + '\n\n' + b.notes : b.skipped);
 }
 
 // ── doPost — Orders + Tasks + Batches + Reservations (write) ───
@@ -1148,6 +1587,13 @@ function doPost(e) {
       Logger.log('Reservation cancelled: ' + reservationId + ', ' + cancelled + ' items');
       return ContentService
         .createTextOutput(JSON.stringify({ success: true, reservationId: reservationId, cancelled: cancelled }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Draft hopper: create a draft or save edits to a pending one
+    if (payload.action === 'saveEmailDraft') {
+      return ContentService
+        .createTextOutput(JSON.stringify(saveEmailDraft(payload.draft || {}, payload.user || '')))
         .setMimeType(ContentService.MimeType.JSON);
     }
 

@@ -2103,6 +2103,18 @@ select option { background: var(--surface-2); }
         </div>
       </div>
 
+      <!-- DRAFT HOPPER — emails waiting for approval (stored in the "Email Drafts" tab of CRM Master) -->
+      <div class="camp-panel" id="draftHopperPanel" style="margin-bottom:12px">
+        <div class="camp-panel-hdr" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">
+          <div class="camp-panel-title">DRAFT HOPPER</div>
+          <span id="draftHopperCount" class="camp-selected-count" style="margin-left:0"></span>
+          <button id="draftHistoryBtn" class="camp-tpl-btn" onclick="toggleDraftHistory()" style="margin-left:auto">Show sent &amp; discarded</button>
+          <button id="draftMarketBtn" class="camp-tpl-btn" onclick="buildMarketDraftNow()" title="Builds this week's Cultivera market update from Processing 2.0 and adds it here for approval. Nothing is sent.">Build market update</button>
+          <button class="camp-tpl-btn" onclick="loadEmailDrafts()">Refresh</button>
+        </div>
+        <div id="draftHopperList" style="padding:4px 2px"><div style="font-size:12px;color:var(--text-faint);padding:8px 14px">Loading drafts…</div></div>
+      </div>
+
       <div class="camp-layout">
 
         <!-- LEFT: Account accordion -->
@@ -2284,6 +2296,9 @@ select option { background: var(--surface-2); }
             </div>
             <div class="camp-panel-body">
 
+              <!-- Shown while a draft from the hopper is open -->
+              <div id="campDraftBanner" style="display:none;margin-bottom:14px;padding:10px 14px;background:var(--red-light);border:1px solid var(--red-border);border-radius:8px"></div>
+
               <!-- Recipients -->
               <div style="margin-bottom:14px">
                 <div class="camp-field-label">To (Recipients)</div>
@@ -2328,7 +2343,20 @@ select option { background: var(--surface-2); }
                     <button onclick="insertPlaceholder('email')" style="font-size:10px;padding:3px 8px;border:1px solid var(--border);border-radius:4px;background:var(--surface-2);cursor:pointer;font-family:'Space Mono',monospace">{email}</button>
                   </div>
                 </div>
-                <textarea id="campBody" rows="10" placeholder="Write your email… Use {name}, {account}, and {portal} as placeholders." style="width:100%;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);resize:vertical;box-sizing:border-box;min-height:180px;"></textarea>
+                <textarea id="campBody" rows="10" onpaste="rbMailPaste(event,'camp','campBody')" placeholder="Write your email… Use {name}, {account}, and {portal} as placeholders." style="width:100%;border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:'DM Sans',sans-serif;font-size:13px;color:var(--text);resize:vertical;box-sizing:border-box;min-height:180px;"></textarea>
+                <div style="font-size:10.5px;color:var(--text-faint);margin-top:4px">A line in CAPITALS becomes a red section label. Lines starting with &quot;- &quot; become a list panel; write &quot;- Name: details&quot; for a bold name with details under it.</div>
+                <!-- Photos / screenshots (sent inside the email) -->
+                <div style="margin-top:8px">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <label style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px dashed var(--border);border-radius:6px;cursor:pointer;font-size:11px;color:var(--text-muted)">
+                      <span>+ Add photo or screenshot</span>
+                      <input type="file" accept="image/*" multiple style="display:none" onchange="rbMailPickImages('camp', this, 'campBody')">
+                    </label>
+                    <span style="font-size:10.5px;color:var(--text-faint)">or paste a screenshot into the message. It shows where its {image} tag sits.</span>
+                  </div>
+                  <div id="rbMailImgs-camp" data-textarea="campBody" style="margin-top:4px"></div>
+                  <div id="rbMailImgNote-camp" style="font-size:10.5px;color:var(--red)"></div>
+                </div>
               </div>
 
               <!-- Custom Buttons -->
@@ -2358,6 +2386,8 @@ select option { background: var(--surface-2); }
                   <button id="campSendBtn" class="camp-send-btn" onclick="sendCampaign()" disabled>Send Campaign</button>
                   <input id="campTestEmail" type="email" placeholder="test email address" style="border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:12.5px;font-family:'DM Sans',sans-serif;min-width:220px;background:#fff;color:var(--text)">
                   <button onclick="sendTestEmail()" style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:9px 16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;color:var(--text)">Send Test</button>
+                  <button onclick="previewCampaignEmail()" style="background:#fff;border:1px solid var(--border);border-radius:8px;padding:9px 16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;color:var(--text)">Preview</button>
+                  <button id="campSaveDraftBtn" onclick="saveComposerAsDraft()" title="Park this email in the draft hopper for approval later" style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;">Save to Draft Hopper</button>
                   <button onclick="quickSaveCampaign()" style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;">Save</button>
                 </div>
                 <span id="campSendSummary" style="font-size:12px;color:var(--text-faint);font-family:'Space Mono',monospace;"></span>
@@ -4316,6 +4346,7 @@ function switchTab(tab, skipHistory) {
   } else if(tab==='campaigns'){
     document.getElementById('campaignsPage').style.display='block';
     renderCampaignsList();
+    loadEmailDrafts();
   } else if(tab==='mgtpacket'){
     document.getElementById('mgtpacketPage').style.display='block';
     if (typeof renderMgtPacket === 'function') renderMgtPacket();
@@ -4876,7 +4907,7 @@ function buildEmailPanel(acctName, contacts) {
     + '<button onclick="applyEmailTemplate(\'launch\',\''+safeId+'\')" style="padding:4px 10px;border-radius:12px;font-size:10px;font-weight:600;cursor:pointer;background:var(--purple-soft);color:var(--purple);border:none">Launch</button>'
     + '</div>'
     // Body
-    + '<textarea id="emailBody-'+safeId+'" placeholder="Write your email..." style="width:100%;min-height:120px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px;box-sizing:border-box;resize:vertical;margin-bottom:8px;line-height:1.6"></textarea>'
+    + '<textarea id="emailBody-'+safeId+'" onpaste="rbMailPaste(event,\'acct_'+safeId+'\',\'emailBody-'+safeId+'\')" placeholder="Write your email..." style="width:100%;min-height:120px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:12px;box-sizing:border-box;resize:vertical;margin-bottom:8px;line-height:1.6"></textarea>'
     // Attachments
     + '<div style="margin-bottom:8px">'
     + '<label style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px dashed var(--border);border-radius:6px;cursor:pointer;font-size:11px;color:var(--text-muted)">'
@@ -4885,6 +4916,8 @@ function buildEmailPanel(acctName, contacts) {
     + '</label>'
     + '<div id="emailAttachList-'+safeId+'" style="margin-top:4px"></div>'
     + '</div>'
+    // Photos / screenshots shown inside the email
+    + '<div style="margin-bottom:8px">' + rbMailImageControlsHtml('acct_'+safeId, 'emailBody-'+safeId) + '</div>'
     // Preview toggle + Send
     + '<div style="display:flex;gap:8px;align-items:center">'
     + '<button onclick="previewAccountEmail(\''+esc(acctName)+'\')" style="background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:7px 14px;font-size:11px;cursor:pointer">Preview</button>'
@@ -4893,7 +4926,7 @@ function buildEmailPanel(acctName, contacts) {
     + 'Send Email</button>'
     + '</div>'
     // Hidden preview area
-    + '<div id="emailPreview-'+safeId+'" style="display:none;margin-top:10px;background:#f5f5f5;border-radius:8px;padding:12px;max-height:300px;overflow-y:auto"></div>'
+    + '<div id="emailPreview-'+safeId+'" style="display:none;margin-top:10px;border-radius:8px;max-height:460px;overflow-y:auto"></div>'
     + '</div>';
 }
 
@@ -4951,35 +4984,25 @@ function updateAcctAttachments(safeId) {
   });
 }
 
-function buildAccountEmailHTML(subject, bodyText) {
-  var repName = CRM_USER || '';
-  var h = '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;max-width:640px;margin:0 auto;color:#111;background:#fff">';
-  // Banner
-  h += '<div style="background:#fff;padding-top:20px;text-align:center"><img src="'+REDBIRD_LOGO_URI+'" alt="Redbird Cannabis" style="width:100%;height:auto;display:block"></div>';
-  // Subject as header
-  h += '<div style="padding:24px 28px 0"><div style="font-size:22px;font-weight:700;letter-spacing:1px;color:#111;margin-bottom:4px">'+escH(subject)+'</div>';
-  h += '<div style="font-size:12px;color:#999;margin-bottom:16px">'+new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})+'</div></div>';
-  // Body
-  h += '<div style="padding:0 28px 24px;font-size:14px;line-height:1.7;color:#333">'+escH(bodyText).replace(/\n/g,'<br>')+'</div>';
-  // Footer
-  h += '<div style="padding:20px 28px;border-top:1px solid #e8e8e8">';
-  if (repName) {
-    h += '<div style="font-size:13px;font-weight:600;color:#111">'+escH(repName)+'</div>';
-    h += '<div style="font-size:11px;color:#999;margin-top:2px">Redbird Cannabis</div>';
-  }
-  h += '</div></div>';
-  return h;
+// Account email, in the shared Redbird layout. The subject is the headline.
+function buildAccountEmailHTML(subject, bodyText, opts) {
+  opts = opts || {};
+  return rbMailCard({
+    headline: subject,
+    bodyHtml: rbMailBody(bodyText, opts.images || [], !!opts.forSend),
+    signature: { name: CRM_USER || '' }
+  });
 }
 
 function previewAccountEmail(acctName) {
   var safeId = acctName.replace(/[^a-z0-9]/gi,'_');
   var subject = (document.getElementById('emailSubject-'+safeId)||{}).value || 'Preview';
   var body = (document.getElementById('emailBody-'+safeId)||{}).value || '';
-  var html = buildAccountEmailHTML(subject, body);
+  var html = buildAccountEmailHTML(subject, body, { images: rbMailImages('acct_'+safeId) });
   var previewEl = document.getElementById('emailPreview-'+safeId);
   if (previewEl) {
     previewEl.style.display = previewEl.style.display === 'none' ? 'block' : 'none';
-    previewEl.innerHTML = '<div style="background:#fff;border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,0.08);overflow:hidden">'+html+'</div>';
+    previewEl.innerHTML = html;
   }
 }
 
@@ -5003,60 +5026,15 @@ function sendEmail(acctName) {
   sendBtn.disabled = true;
   sendBtn.textContent = 'Sending…';
 
-  // Build branded HTML email
-  var htmlContent = buildAccountEmailHTML(subject.value, body.value);
-  var attachments = acctAttachments[safeId] || [];
-  var boundary = 'boundary_' + Date.now();
-  var emailLines;
-
-  if (attachments.length) {
-    // Mixed MIME with attachments
-    emailLines = [
-      'To: ' + to.value,
-      'Subject: ' + mimeEncodeSubject(subject.value),
-      'MIME-Version: 1.0',
-      'Content-Type: multipart/mixed; boundary="' + boundary + '"',
-      '',
-      '--' + boundary,
-      'Content-Type: text/html; charset=utf-8',
-      '',
-      htmlContent,
-      '',
-    ];
-    attachments.forEach(function(a) {
-      emailLines.push('--' + boundary);
-      emailLines.push('Content-Type: ' + a.type + '; name="' + a.name + '"');
-      emailLines.push('Content-Disposition: attachment; filename="' + a.name + '"');
-      emailLines.push('Content-Transfer-Encoding: base64');
-      emailLines.push('');
-      for (var j = 0; j < a.base64.length; j += 76) {
-        emailLines.push(a.base64.slice(j, j + 76));
-      }
-      emailLines.push('');
-    });
-    emailLines.push('--' + boundary + '--');
-    emailLines = emailLines.join('\r\n');
-  } else {
-    emailLines = [
-      'To: ' + to.value,
-      'Subject: ' + mimeEncodeSubject(subject.value),
-      'MIME-Version: 1.0',
-      'Content-Type: multipart/alternative; boundary="' + boundary + '"',
-      '',
-      '--' + boundary,
-      'Content-Type: text/plain; charset=utf-8',
-      '',
-      body.value,
-      '',
-      '--' + boundary,
-      'Content-Type: text/html; charset=utf-8',
-      '',
-      htmlContent,
-      '',
-      '--' + boundary + '--'
-    ].join('\r\n');
-  }
-  var encoded = btoa(unescape(encodeURIComponent(emailLines))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  // Build branded HTML email. Photos go inside the message; files ride along as attachments.
+  var imgScope = 'acct_' + safeId;
+  var htmlContent = buildAccountEmailHTML(subject.value, body.value, { images: rbMailImages(imgScope), forSend: true });
+  var encoded = rbMailRaw(rbBuildMime({
+    to: to.value, subject: subject.value,
+    html: rbEmailDoc(htmlContent), text: rbMailPlainText(body.value),
+    inline: rbMailImages(imgScope),
+    attachments: acctAttachments[safeId] || []
+  }));
 
   fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',
@@ -5101,6 +5079,7 @@ function sendEmail(acctName) {
       if (status) { status.textContent = '✓ Email sent and logged'; status.className = 'email-status success'; }
       if (subject) subject.value = '';
       if (body) body.value = '';
+      rbMailClearImages('acct_' + safeId);
       setTimeout(function(){ if (status) status.textContent = ''; }, 4000);
     } else {
       throw new Error(data.error && data.error.message ? data.error.message : 'Send failed');
@@ -10116,39 +10095,56 @@ function buildShareInventoryHTML() {
     }
   });
 
-  // ── Build email matching CRM aesthetic ──
-  var h = '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;max-width:640px;margin:0 auto;color:#111;background:#fff">';
+  // ── Build the email in the shared Redbird layout (see rbMailCard) ──
+  var F = 'font-family:' + RB_MAIL_FONT + ';';
+  var LINE = RB_MAIL_LINE;
+  var nameStyle = 'font-size:15px;line-height:1.4;font-weight:bold;color:#111111';
 
-  // Header banner with white padding on top
-  h += '<div style="background:#fff;padding-top:20px;text-align:center"><img src="'+REDBIRD_LOGO_URI+'" alt="Redbird Cannabis" style="width:100%;height:auto;display:block"></div>';
-
-  // Title + intro
-  h += '<div style="padding:20px 24px 0">';
-  var headerSize = (document.getElementById('tplHeaderSize')||{}).value || '28';
-  h += '<div style="font-size:'+headerSize+'px;font-weight:700;letter-spacing:1.5px;color:#111;margin-bottom:3px">'+escH(header)+'</div>';
-  h += '<div style="font-size:12px;color:#999;margin-top:4px">'+new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})+'</div>';
-  if (intro) {
-    h += '<div style="padding:12px 0 0;font-size:13px;line-height:1.6;color:#555">'+escH(intro).replace(/\n/g,'<br>')+'</div>';
+  // Grey panel with a bold title and a small count on the right.
+  function panelOpen(title, meta) {
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;margin-top:18px"><tr>'
+      + '<td bgcolor="#F7F7F9" style="background:#f7f7f9;border-radius:10px;padding:14px 18px">'
+      + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+      + '<td style="' + F + 'font-size:16px;line-height:1.4;font-weight:bold;color:#111111;padding:2px 0 10px">' + title + '</td>'
+      + '<td align="right" style="' + F + 'font-size:12px;line-height:1.4;color:#767676;white-space:nowrap;padding:2px 0 10px 12px">' + meta + '</td>'
+      + '</tr></table>';
   }
-  h += '</div>';
+  var panelClose = '</td></tr></table>';
+  // Red label with grey detail, like the website's "FLOWER 3.5 g" line.
+  function tagLine(label, detail) {
+    return '<div style="' + F + 'font-size:11px;line-height:1.5;letter-spacing:1px;text-transform:uppercase;font-weight:bold;color:' + accent + ';padding:10px 0 8px;border-top:1px solid ' + LINE + '">'
+      + escH(label) + (detail ? '<span style="letter-spacing:0;text-transform:none;font-weight:normal;font-size:12px;color:#767676"> ' + escH(detail) + '</span>' : '') + '</div>';
+  }
+  function cell(html, style, width) {
+    return '<td' + (width ? ' width="' + width + '"' : '') + ' style="' + F + 'padding:9px 0;border-top:1px solid ' + LINE + ';' + style + '">' + html + '</td>';
+  }
+  // Strain on the left, status on the right.
+  function statusRows(items, statusFor) {
+    var t = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed">';
+    items.forEach(function(li) {
+      t += '<tr>' + cell(escH(li.strain), nameStyle) + cell(statusFor(li), 'font-size:13px;line-height:1.4;text-align:right;white-space:nowrap', 130) + '</tr>';
+    });
+    return t + '</table>';
+  }
+  var S_AVAILABLE = '<span style="color:#16A34A;font-weight:bold">Available</span>';
+  var S_SOLD_OUT  = '<span style="color:#C8102E;font-weight:bold">Sold Out</span>';
+  var S_LR_VAPE   = '<span style="color:#7c3aed;font-weight:bold">Live Resin Vape</span>';
+  function fmtDateHdr(d) {
+    if (!d) return 'TBD';
+    try { return new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}); } catch(e){ return d; }
+  }
 
-  // Product groups — matching CRM card style
+  // Date line under the headline (the website's grey third line).
+  var h = '<div style="' + F + 'font-size:14px;line-height:1.4;color:#555555;padding-top:' + (intro ? '6px' : '3px') + '">'
+    + new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}) + '</div>';
+
   sortedGroups.forEach(function(grp) {
     var grpData = groups[grp];
     var rows = grpData.items;
     var isProj = grpData.type === 'proj';
 
-    if (!isProj) {
-      rows.sort(function(a,b){ return extractShareStrain(a.product).localeCompare(extractShareStrain(b.product)); });
-    } else {
-      rows.sort(function(a,b){ return (a.strain||'').localeCompare(b.strain||''); });
-    }
-
-    h += '<div style="margin:20px 20px 0;border:1px solid #e8e8e8;border-radius:10px;overflow:hidden">';
-
     if (isProj) {
-      // Projected: grouped by delivery date
-      // Separate flower, joints, and live resin
+      // Projected: one panel per delivery date, split into flower, joints and live resin
       var flowerItems = rows.filter(function(i){return i.type==='flower' && !i.isLiveResin});
       var jointItems = rows.filter(function(i){return i.type==='joints' && !i.isLiveResin});
       var resinItems = rows.filter(function(i){return i.type==='resin'});
@@ -10156,147 +10152,58 @@ function buildShareInventoryHTML() {
       jointItems.sort(function(a,b){return a.strain.localeCompare(b.strain)});
       resinItems.sort(function(a,b){return a.strain.localeCompare(b.strain)});
 
-      function fmtDateHdr(d) {
-        if (!d) return 'TBD';
-        try { return new Date(d+'T12:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}); } catch(e){ return d; }
-      }
+      h += panelOpen('Delivering ' + escH(fmtDateHdr(grp)), rows.length + ' strains');
 
-      h += '<div style="display:flex;align-items:center;padding:11px 18px;background:#f8f8fa;border-bottom:1px solid #e8e8e8">';
-      h += '<span style="font-size:12px;font-weight:700;color:#111;font-family:monospace;letter-spacing:0.5px">DELIVERING '+fmtDateHdr(grp).toUpperCase()+'</span>';
-      h += '<span style="margin-left:auto;font-size:12px;color:#888">'+rows.length+' strains</span></div>';
-
-      var thStyle = 'padding:8px 14px;font-size:9px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#999;font-family:monospace;border-bottom:1px solid #e8e8e8';
-
-      // ── Flower section ──
       if (flowerItems.length) {
-        // Check if any have micros
         var hasMicros = flowerItems.some(function(li){return li.pm > 0});
-        var flowerSizes = '3.5g, 7g, 14g, 28g' + (hasMicros ? ' and 14g Micro' : '');
-        h += '<div style="padding:8px 14px;background:#fafafa;border-bottom:1px solid #e8e8e8">';
-        h += '<div style="font-size:11px;font-weight:700;letter-spacing:0.5px;color:#111">Flower</div>';
-        h += '<div style="font-size:10px;color:#888;margin-top:1px">Available in '+flowerSizes+'</div>';
-        h += '</div>';
-        h += '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">';
-        h += '<tr><td style="'+thStyle+';text-align:left">Strain</td><td style="'+thStyle+';text-align:right">Status</td></tr>';
-        flowerItems.forEach(function(li, ri) {
-          var borderBottom = ri < flowerItems.length-1 ? 'border-bottom:1px solid #f0f0f0' : '';
-
-          var pct = li.presoldPct || 0;
-          var statusHtml;
-          if (li.isLiveResin) {
-            statusHtml = '<span style="color:#7c3aed;font-weight:600">Live Resin Vape</span>';
-          } else if (pct >= 100) {
-            statusHtml = '<span style="color:#C8102E;font-weight:600">Sold Out</span>';
-          } else {
-            statusHtml = '<span style="color:#16A34A;font-weight:700">Available</span>';
-          }
-
-          h += '<tr>';
-          h += '<td style="padding:8px 14px;font-size:12.5px;font-weight:600;color:#111;'+borderBottom+'">'+escH(li.strain)+'</td>';
-          h += '<td style="padding:8px 14px;font-size:12px;text-align:right;'+borderBottom+'">'+statusHtml+'</td>';
-          h += '</tr>';
+        h += tagLine('Flower', '3.5g, 7g, 14g, 28g' + (hasMicros ? ' and 14g Micro' : ''));
+        h += statusRows(flowerItems, function(li) {
+          if (li.isLiveResin) return S_LR_VAPE;
+          return (li.presoldPct || 0) >= 100 ? S_SOLD_OUT : S_AVAILABLE;
         });
-        h += '</table>';
       }
-
-      // ── Joints section ──
       if (jointItems.length) {
-        h += '<div style="padding:8px 14px;background:#fafafa;border-top:1px solid #e8e8e8;border-bottom:1px solid #e8e8e8">';
-        h += '<div style="font-size:11px;font-weight:700;letter-spacing:0.5px;color:#111">Joints</div>';
-        h += '<div style="font-size:10px;color:#888;margin-top:1px">Available in 1g, 2pk and 10pk</div>';
-        h += '</div>';
-        h += '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">';
-        h += '<tr><td style="'+thStyle+';text-align:left">Strain</td><td style="'+thStyle+';text-align:right">Status</td></tr>';
-        jointItems.forEach(function(li, ri) {
-          var borderBottom = ri < jointItems.length-1 ? 'border-bottom:1px solid #f0f0f0' : '';
-
-          var pct = li.presoldPct || 0;
-          var statusHtml;
-          if (li.isLiveResin) {
-            statusHtml = '<span style="color:#7c3aed;font-weight:600">Live Resin Vape</span>';
-          } else if (pct >= 100 || li.j1 <= 0) {
-            statusHtml = '<span style="color:#C8102E;font-weight:600">Sold Out</span>';
-          } else {
-            statusHtml = '<span style="color:#16A34A;font-weight:700">Available</span>';
-          }
-
-          h += '<tr>';
-          h += '<td style="padding:8px 14px;font-size:12.5px;font-weight:600;color:#111;'+borderBottom+'">'+escH(li.strain)+'</td>';
-          h += '<td style="padding:8px 14px;font-size:12px;text-align:right;'+borderBottom+'">'+statusHtml+'</td>';
-          h += '</tr>';
+        h += tagLine('Joints', '1g, 2pk and 10pk');
+        h += statusRows(jointItems, function(li) {
+          if (li.isLiveResin) return S_LR_VAPE;
+          return ((li.presoldPct || 0) >= 100 || li.j1 <= 0) ? S_SOLD_OUT : S_AVAILABLE;
         });
-        h += '</table>';
       }
-
-      // ── Live Resin section ──
       if (resinItems.length) {
-        h += '<div style="padding:8px 14px;background:#fafafa;border-top:1px solid #e8e8e8;border-bottom:1px solid #e8e8e8">';
-        h += '<div style="font-size:11px;font-weight:700;letter-spacing:0.5px;color:#111">Live Resin</div>';
-        h += '<div style="font-size:10px;color:#888;margin-top:1px">Hash Rosin made from fresh frozen material</div>';
-        h += '</div>';
-        h += '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">';
-        h += '<tr><td style="'+thStyle+';text-align:left">Strain</td><td style="'+thStyle+';text-align:right">Status</td></tr>';
-        resinItems.forEach(function(li, ri) {
-          var borderBottom = ri < resinItems.length-1 ? 'border-bottom:1px solid #f0f0f0' : '';
-          h += '<tr>';
-          h += '<td style="padding:8px 14px;font-size:12.5px;font-weight:600;color:#111;'+borderBottom+'">'+escH(li.strain)+'</td>';
-          h += '<td style="padding:8px 14px;font-size:12px;text-align:right;'+borderBottom+'"><span style="color:#7c3aed;font-weight:700">Available</span></td>';
-          h += '</tr>';
-        });
-        h += '</table>';
+        h += tagLine('Live Resin', 'Hash Rosin made from fresh frozen material');
+        h += statusRows(resinItems, function() { return '<span style="color:#7c3aed;font-weight:bold">Available</span>'; });
       }
-      h += '</div>';
+      h += panelClose;
     } else {
-      // Current inventory
+      // Current inventory: one panel per product group, with THC and units on hand
+      rows.sort(function(a,b){ return extractShareStrain(a.product).localeCompare(extractShareStrain(b.product)); });
       var grpUnits = rows.reduce(function(s,r){return s+(parseInt(r.unitsForSale)||0)},0);
-      h += '<div style="display:flex;align-items:center;padding:11px 18px;background:#f8f8fa;border-bottom:1px solid #e8e8e8">';
-      h += '<span style="font-size:12px;font-weight:700;color:#111;font-family:monospace;letter-spacing:0.5px">'+escH(grp).toUpperCase()+'</span>';
-      h += '<span style="margin-left:auto;font-size:12px;color:#888"><strong style="color:#111">'+rows.length+'</strong> SKUs &middot; <strong style="color:#111">'+grpUnits.toLocaleString()+'</strong> units</span>';
-      h += '</div>';
+      h += panelOpen(escH(grp), rows.length + ' SKUs · ' + grpUnits.toLocaleString() + ' units');
 
-      h += '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">';
-      h += '<tr>';
-      h += '<td style="padding:8px 18px;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#999;font-family:monospace;border-bottom:1px solid #e8e8e8;text-align:left">Strain</td>';
-      h += '<td style="padding:8px 18px;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#999;font-family:monospace;border-bottom:1px solid #e8e8e8;text-align:center">THC</td>';
-      h += '<td style="padding:8px 18px;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#999;font-family:monospace;border-bottom:1px solid #e8e8e8;text-align:right">Available</td>';
-      h += '</tr>';
-
-      rows.forEach(function(r, ri) {
-        var strain = extractShareStrain(r.product);
+      var colHead = 'font-size:10px;line-height:1.5;letter-spacing:1px;text-transform:uppercase;font-weight:bold;color:#767676;';
+      h += '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed">';
+      h += '<tr>' + cell('Strain', colHead) + cell('THC', colHead + 'text-align:center', 90) + cell('Available', colHead + 'text-align:right', 90) + '</tr>';
+      rows.forEach(function(r) {
         var thc = r.qaTotal || r.thc || '';
         var units = parseInt(r.unitsForSale)||0;
-        var borderBottom = ri < rows.length-1 ? 'border-bottom:1px solid #f0f0f0' : '';
-        h += '<tr>';
-        h += '<td style="padding:8px 18px;font-size:12.5px;font-weight:600;color:#111;'+borderBottom+'">'+escH(strain)+'</td>';
-        h += '<td style="padding:8px 18px;font-size:12.5px;text-align:center;color:#555;font-variant-numeric:tabular-nums;'+borderBottom+'">'+escH(thc||'--')+'</td>';
-        h += '<td style="padding:8px 18px;font-size:12.5px;text-align:right;font-weight:700;color:#16A34A;font-variant-numeric:tabular-nums;'+borderBottom+'">'+units.toLocaleString()+'</td>';
-        h += '</tr>';
+        h += '<tr>' + cell(escH(extractShareStrain(r.product)), nameStyle)
+          + cell(escH(thc||'--'), 'font-size:13px;line-height:1.4;color:#555555;text-align:center', 90)
+          + cell(units.toLocaleString(), 'font-size:14px;line-height:1.4;font-weight:bold;color:#16A34A;text-align:right', 90) + '</tr>';
       });
-      h += '</table></div>';
+      h += '</table>' + panelClose;
     }
   });
 
-  // CTA Button
-  if (ctaText && ctaUrl) {
-    h += '<div style="text-align:center;padding:20px 20px 8px">';
-    h += '<a href="'+escH(ctaUrl)+'" style="display:inline-block;background:'+accent+';color:#fff;padding:10px 28px;border-radius:6px;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase">'+escH(ctaText)+'</a>';
-    h += '</div>';
-  }
-
-  // Footer — rep info
-  h += '<div style="padding:24px 28px;margin-top:16px;border-top:1px solid #e8e8e8">';
-  if (repName) {
-    h += '<div style="font-size:13px;font-weight:600;color:#111">'+escH(repName)+'</div>';
-    h += '<div style="font-size:11px;color:#999;margin-top:2px">Redbird Cannabis</div>';
-    var parts = [];
-    if (repEmail) parts.push('<a href="mailto:'+escH(repEmail)+'" style="color:'+accent+';text-decoration:none">'+escH(repEmail)+'</a>');
-    if (repPhone) parts.push(escH(repPhone));
-    if (parts.length) h += '<div style="font-size:11px;color:#999;margin-top:4px">'+parts.join(' &middot; ')+'</div>';
-  }
-  h += '<div style="font-size:10px;color:#bbb;margin-top:10px">Availability subject to change &middot; Contact your rep to place an order</div>';
-  h += '</div></div>';
-
-  return h;
+  return rbMailCard({
+    headline: header,
+    headlineSize: headerSize,
+    subline: intro,
+    bodyHtml: h,
+    buttons: (ctaText && ctaUrl) ? [{ text: ctaText, url: ctaUrl, color: accent }] : [],
+    accent: accent,
+    signature: { name: repName, email: repEmail, phone: repPhone },
+    footnote: 'Availability subject to change · Contact your rep to place an order'
+  });
 }
 // ── Share Inventory: Source switching ──
 var shareInvSource = 'current';
@@ -10680,12 +10587,11 @@ function sendShareInventoryEmail() {
     var email = allEmails[i];
     var mime;
     try {
-      if (shareAttachmentData.length) {
-        mime = buildMimeWithAttachments(email, subject, html);
-      } else {
-        var boundary = 'rb_'+Date.now()+'_'+i;
-        mime = ['To: '+email,'Subject: '+mimeEncodeSubject(subject),'MIME-Version: 1.0','Content-Type: multipart/alternative; boundary="'+boundary+'"','','--'+boundary,'Content-Type: text/plain; charset=utf-8','Content-Transfer-Encoding: 7bit','','Redbird Cannabis - '+subject,'','--'+boundary,'Content-Type: text/html; charset=utf-8','Content-Transfer-Encoding: 7bit','',html,'','--'+boundary+'--',''].join('\r\n');
-      }
+      mime = rbBuildMime({
+        to: email, subject: subject,
+        html: rbEmailDoc(html), text: 'Redbird Cannabis - ' + subject,
+        attachments: shareAttachmentData
+      });
     } catch(buildErr) {
       failures.push({ email: email, reason: 'MIME build failed: ' + buildErr.message });
       if (btn) btn.textContent='Sending '+(i+1)+'/'+allEmails.length+'...';
@@ -11677,6 +11583,798 @@ var REDBIRD_LOGO_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQAAAA4CA
 var REDBIRD_LOGO_PNG = 'data:image/png;base64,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';
 
 
+// ══════════════════════════════════════════════════════════════════════
+//  SHARED EMAIL LAYOUT — same look as the redbird-cannabis.com emails
+//  ("Fresh drop at <store>"): grey page, white rounded card, small
+//  Redbird wordmark, Helvetica type, grey row panels, quiet footer.
+//
+//  Every CRM email (campaigns, account emails, Share Inventory) is built
+//  from these pieces, so a layout change here changes all of them.
+//
+//    rbMailCard(o)        the card itself (an HTML fragment, safe to preview)
+//    rbMailBody(text,..)  typed text → paragraphs, red section labels,
+//                         grey row panels, inline photos
+//    rbEmailDoc(fragment) wraps a card as a full email document for sending
+//    rbBuildMime(o)       the outgoing message, with inline photos + files
+// ══════════════════════════════════════════════════════════════════════
+var RB_MAIL_FONT = 'Helvetica,Arial,sans-serif';
+var RB_MAIL_WORDMARK = 'https://redbird-cannabis.com/email-wordmark.png';
+var RB_MAIL_CONTENT_W = 544;   // 600px card minus 28px padding each side
+var RB_MAIL_LINE = '#e6e6ea';
+
+function rbAttr(s) {
+  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Escape a line of typed text and turn bare links into real links.
+function rbMailInline(line) {
+  var safe = rbAttr(String(line).replace(/\{image\s*\d+\}/gi, ''));
+  return safe.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'])/g, function(url) {
+    return '<a href="' + url + '" style="color:#c8102e;text-decoration:underline;word-break:break-all">' + url + '</a>';
+  });
+}
+
+function rbMailImgTag(img, forSend) {
+  var w = Math.min(img.width || RB_MAIL_CONTENT_W, RB_MAIL_CONTENT_W);
+  return '<div style="padding-top:16px"><img src="' + (forSend ? 'cid:' + img.cid : img.dataUrl) + '" width="' + w + '" alt="' + rbAttr(img.name || 'Photo')
+    + '" style="display:block;border:0;width:100%;max-width:' + w + 'px;height:auto;border-radius:10px"></div>';
+}
+
+// Grey panel of rows, the way the website lists strains.
+// A row written "Name: details" gets a bold name with the details under it.
+function rbMailRowPanel(items) {
+  var F = 'font-family:' + RB_MAIL_FONT + ';';
+  var h = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;margin-top:14px"><tr>'
+    + '<td bgcolor="#F7F7F9" style="background:#f7f7f9;border-radius:10px;padding:14px 18px">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed">';
+  items.forEach(function(item, i) {
+    var first = i === 0, last = i === items.length - 1;
+    var pad = (first ? '2px' : '12px') + ' 0 ' + (last ? '2px' : '12px');
+    // "- Name: details | https://…/art.png" puts that picture to the left of the row.
+    var thumb = '';
+    var tm = /^(.*\S)\s*\|\s*(https:\/\/[^\s"'<>]+\.(?:png|jpe?g|gif|webp))$/i.exec(item);
+    if (tm) { item = tm[1]; thumb = tm[2]; }
+    var m = /^([^:]{2,48}):\s+(.+)$/.exec(item);
+    var cell = m
+      ? '<div style="' + F + 'font-size:16px;line-height:1.4;font-weight:bold;color:#111111">' + rbMailInline(m[1]) + '</div>'
+        + '<div style="' + F + 'font-size:13px;line-height:1.5;color:#767676;padding-top:3px">' + rbMailInline(m[2].charAt(0).toUpperCase() + m[2].slice(1)) + '</div>'
+      : '<div style="' + F + 'font-size:15px;line-height:1.45;color:#111111">' + rbMailInline(item) + '</div>';
+    if (thumb) {
+      cell = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+        + '<td width="84" valign="middle" style="width:84px;padding-right:14px"><img src="' + rbAttr(thumb) + '" width="84" alt="" style="display:block;width:84px;height:auto;border:1px solid ' + RB_MAIL_LINE + ';border-radius:8px;background:#ffffff"></td>'
+        + '<td valign="middle">' + cell + '</td></tr></table>';
+    }
+    h += '<tr><td style="padding:' + pad + (last ? '' : ';border-bottom:1px solid ' + RB_MAIL_LINE) + '">' + cell + '</td></tr>';
+  });
+  return h + '</table></td></tr></table>';
+}
+
+// Typed text → email blocks.
+//   blank line            new paragraph
+//   A LINE IN CAPITALS    red section label
+//   - lines starting "-"  rows in a grey panel (two or more in a row)
+//   {image1}              that photo, at that spot
+//   - Name: x | https://…png   a row with that hosted picture beside it
+// Photos with no {image} tag in the text go after the text.
+function rbMailBody(text, images, forSend) {
+  images = images || [];
+  var F = 'font-family:' + RB_MAIL_FONT + ';';
+  var out = [], para = [], list = [], held = null, used = {}, afterLabel = false, listUnderLabel = false;
+  function flushPara() {
+    if (!para.length) return;
+    out.push('<div style="' + F + 'font-size:15px;line-height:1.6;color:#333333;padding-top:14px">' + para.join('<br>') + '</div>');
+    para = [];
+  }
+  // A single "- line" is ordinary text (a "- Josh" sign-off), so it stays in
+  // the paragraph it was written in. Two or more in a row become a panel, and so
+  // does a single one sitting directly under a section label.
+  function flushList() {
+    if (!list.length) return;
+    var above = held || [];
+    held = null;
+    if (list.length === 1 && !listUnderLabel) { para = above.concat([rbMailInline('- ' + list[0])]); list = []; return; }
+    para = above;
+    flushPara();
+    out.push(rbMailRowPanel(list));
+    list = [];
+  }
+  String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(raw) {
+    var line = raw.trim();
+    if (!line) { flushList(); flushPara(); afterLabel = false; return; }
+    var im = /^\{image\s*(\d+)\}$/i.exec(line);
+    if (im) {
+      flushList(); flushPara();
+      var hit = images.filter(function(g) { return String(g.id) === im[1]; })[0];
+      if (hit && !used[hit.id]) { used[hit.id] = true; out.push(rbMailImgTag(hit, forSend)); }
+      return;
+    }
+    var bullet = /^[-•*]\s+(.+)$/.exec(line);
+    if (bullet) { if (!list.length) { held = para; para = []; listUnderLabel = afterLabel; } list.push(bullet[1]); return; }
+    flushList();
+    var letters = line.replace(/[^A-Za-z]/g, '');
+    if (letters.length >= 3 && line.length <= 60 && line === line.toUpperCase() && !/[.!?]$/.test(line)) {
+      flushPara();
+      out.push('<div style="' + F + 'font-size:11px;line-height:1.5;letter-spacing:1px;text-transform:uppercase;font-weight:bold;color:#c8102e;padding-top:22px">'
+        + rbMailInline(line.replace(/:$/, '')) + '</div>');
+      afterLabel = true;
+      return;
+    }
+    afterLabel = false;
+    para.push(rbMailInline(line));
+  });
+  flushList(); flushPara();
+  images.forEach(function(g) { if (!used[g.id]) out.push(rbMailImgTag(g, forSend)); });
+  return out.join('');
+}
+
+// The card. o = { headline, headlineSize, subline, bodyHtml, buttons:[{text,url,color}],
+//                 signature:{name,email,phone}, footnote, accent }
+function rbMailCard(o) {
+  o = o || {};
+  var F = 'font-family:' + RB_MAIL_FONT + ';';
+  var accent = o.accent || '#c8102e';
+  var h = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;background:#f2f2f4"><tr><td align="center" style="padding:20px 12px">'
+    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;text-align:left">';
+  // Wordmark
+  h += '<tr><td style="padding:26px 28px 0"><img src="' + RB_MAIL_WORDMARK + '" width="107" height="24" alt="Redbird" style="display:block;border:0;width:107px;height:24px;'
+    + F + 'font-size:20px;font-weight:bold;color:#C8102E;"></td></tr>';
+  // Headline, subline, body
+  h += '<tr><td style="padding:22px 28px 0">';
+  if (o.headline) {
+    h += '<div class="rbf22" style="' + F + 'font-size:' + (parseInt(o.headlineSize, 10) || 26) + 'px;font-weight:bold;line-height:1.2;color:#111111">' + rbAttr(o.headline) + '</div>';
+  }
+  if (o.subline) {
+    h += '<div style="' + F + 'font-size:16px;line-height:1.45;color:#333333;padding-top:4px">' + rbAttr(o.subline).replace(/\n/g, '<br>') + '</div>';
+  }
+  h += (o.bodyHtml || '');
+  var btns = (o.buttons || []).filter(function(b) { return b && b.text && b.url; });
+  if (btns.length) {
+    h += '<div style="padding-top:22px">';
+    btns.forEach(function(b) {
+      h += '<a href="' + rbAttr(b.url) + '" style="display:inline-block;background:' + rbAttr(b.color || accent) + ';color:#ffffff;' + F
+        + 'font-size:14px;font-weight:bold;line-height:1;padding:13px 24px;border-radius:8px;text-decoration:none;margin:0 8px 8px 0">' + rbAttr(b.text) + '</a>';
+    });
+    h += '</div>';
+  }
+  h += '</td></tr>';
+  // Footer
+  var sig = o.signature || {};
+  h += '<tr><td style="padding:20px 28px 26px;' + F + 'font-size:12px;line-height:1.7;color:#8a8a8a"><div style="border-top:1px solid #e4e4e8;padding-top:18px">';
+  if (sig.name) h += '<span style="font-size:14px;font-weight:bold;color:#111111">' + rbAttr(sig.name) + '</span><br>';
+  h += 'Redbird Cannabis';
+  var reach = [];
+  if (sig.email) reach.push('<a href="mailto:' + rbAttr(sig.email) + '" style="color:' + rbAttr(accent) + ';font-weight:bold;text-decoration:none">' + rbAttr(sig.email) + '</a>');
+  if (sig.phone) reach.push(rbAttr(sig.phone));
+  if (reach.length) h += '<br>' + reach.join('  ·  ');
+  h += '<br><a href="https://redbird-cannabis.com/" style="color:#555555;text-decoration:none">redbird-cannabis.com</a>  ·  '
+    + '<a href="https://www.instagram.com/redbird_wa/" style="color:#555555;text-decoration:none">Instagram</a>  ·  '
+    + '<a href="https://redbird-cannabis.com/film/" style="color:#555555;text-decoration:none">The Redbird film</a>';
+  h += '<br><span class="rbad" style="white-space:nowrap">6021 E Mansfield Ave., Spokane Valley, WA 99212</span>';
+  if (o.footnote) h += '<br><span style="font-size:11px;line-height:1.5;color:#a0a0a6">' + rbAttr(o.footnote) + '</span>';
+  h += '</div></td></tr></table></td></tr></table>';
+  return h;
+}
+
+// Full email document around a card, for sending or a pop-up preview.
+function rbEmailDoc(fragment, preheader) {
+  return '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only">'
+    + '<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">'
+    + '<style>a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important}'
+    + '@media only screen and (max-width:600px){.rbf22{font-size:22px!important}.rbad{font-size:11px!important}}</style></head>'
+    + '<body id="rb" style="margin:0;padding:0;background:#f2f2f4">'
+    + (preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0">' + rbAttr(preheader) + '</div>' : '')
+    + fragment + '</body></html>';
+}
+
+// Plain-text version of a typed body (for mail apps that don't show HTML).
+function rbMailPlainText(bodyText, buttons) {
+  var t = String(bodyText || '').replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/gim, '').replace(/^[ \t]*\{image\s*\d+\}[ \t]*\n?/gim, '').replace(/\{image\s*\d+\}/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+  (buttons || []).forEach(function(b) { if (b && b.text && b.url) t += '\n\n' + b.text + ': ' + b.url; });
+  return t + '\n\nRedbird Cannabis\nredbird-cannabis.com';
+}
+
+// The outgoing message.
+//   o = { to, subject, html, text, inline:[{cid,type,name,base64}], attachments:[{name,type,base64}] }
+// Photos in `inline` show inside the email body (the HTML points at them
+// with cid:<cid>); files in `attachments` arrive as normal attachments.
+function rbBuildMime(o) {
+  var seq = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  function b64text(str) { return btoa(unescape(encodeURIComponent(String(str || '')))).replace(/(.{76})/g, '$1\r\n'); }
+  function b64wrap(b) { return String(b || '').replace(/\s+/g, '').replace(/(.{76})/g, '$1\r\n'); }
+  function fname(n) {
+    n = String(n || 'file').replace(/["\\\r\n]/g, '_');
+    return /^[\x20-\x7E]*$/.test(n) ? n : '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(n))) + '?=';
+  }
+  function leaf(headers, body) { return { headers: headers, body: body }; }
+  function multi(kind, parts) {
+    var b = 'rb_' + kind.slice(0, 3) + '_' + seq;
+    var body = parts.map(function(p) { return '--' + b + '\r\n' + p.headers.join('\r\n') + '\r\n\r\n' + p.body + '\r\n'; }).join('') + '--' + b + '--';
+    return { headers: ['Content-Type: multipart/' + kind + '; boundary="' + b + '"'], body: body };
+  }
+  var top = multi('alternative', [
+    leaf(['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], b64text(o.text || '')),
+    leaf(['Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64'], b64text(o.html || ''))
+  ]);
+  var inline = (o.inline || []).filter(function(g) { return g && g.base64 && g.cid; });
+  if (inline.length) {
+    top = multi('related', [top].concat(inline.map(function(g) {
+      var n = fname(g.name || (g.cid + (g.type === 'image/png' ? '.png' : '.jpg')));
+      return leaf(['Content-Type: ' + (g.type || 'image/jpeg') + '; name="' + n + '"', 'Content-Transfer-Encoding: base64',
+        'Content-ID: <' + g.cid + '>', 'Content-Disposition: inline; filename="' + n + '"'], g._wrapped || (g._wrapped = b64wrap(g.base64)));
+    })));
+  }
+  var files = (o.attachments || []).filter(function(a) { return a && a.base64; });
+  if (files.length) {
+    top = multi('mixed', [top].concat(files.map(function(a) {
+      var n = fname(a.name);
+      return leaf(['Content-Type: ' + (a.type || 'application/octet-stream') + '; name="' + n + '"', 'Content-Disposition: attachment; filename="' + n + '"',
+        'Content-Transfer-Encoding: base64'], b64wrap(a.base64));
+    })));
+  }
+  return ['To: ' + o.to, 'Subject: ' + mimeEncodeSubject(o.subject), 'MIME-Version: 1.0'].concat(top.headers).join('\r\n') + '\r\n\r\n' + top.body + '\r\n';
+}
+
+// Gmail's API wants the whole message as URL-safe base64.
+function rbMailRaw(mime) {
+  return btoa(unescape(encodeURIComponent(mime))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// ── PHOTOS / SCREENSHOTS IN AN EMAIL ──────────────────────────────────
+// Each compose box keeps its own list, keyed by a scope name: 'camp' for
+// the campaign composer, 'acct_<account>' for an account's email tab.
+// A photo is shrunk in the browser (never wider than 1100px) and sent
+// inside the email itself, so nothing has to be hosted anywhere.
+var RB_MAIL_IMAGES = {};      // scope → [{id, cid, name, type, base64, dataUrl, width, height, bytes}]
+var RB_MAIL_IMG_SEQ = {};     // scope → last id handed out
+var RB_MAIL_IMG_MAX = 6;                     // photos per email
+var RB_MAIL_IMG_MAX_BYTES = 2 * 1024 * 1024; // all photos in one email (keeps the message well inside what Gmail accepts)
+
+function rbMailImages(scope) { return RB_MAIL_IMAGES[scope] || (RB_MAIL_IMAGES[scope] = []); }
+
+function rbMailImageNote(scope, msg) {
+  var el = document.getElementById('rbMailImgNote-' + scope);
+  if (el) el.textContent = msg || '';
+}
+
+// Read one image file, shrink it if needed, hand back a photo record.
+function rbMailReadImage(file, cb) {
+  if (!file || !/^image\//.test(file.type || '')) { cb(null, (file && file.name ? file.name : 'That file') + ' is not a picture.'); return; }
+  var reader = new FileReader();
+  reader.onerror = function() { cb(null, 'Could not read ' + file.name + '.'); };
+  reader.onload = function(e) {
+    var src = e.target.result;
+    var im = new Image();
+    im.onerror = function() { cb(null, 'Could not open ' + (file.name || 'that picture') + '. Use a JPG or PNG.'); };
+    im.onload = function() {
+      var maxW = 1100;
+      var scale = Math.min(1, maxW / im.naturalWidth);
+      var w = Math.round(im.naturalWidth * scale), h = Math.round(im.naturalHeight * scale);
+      var dataUrl = src, type = file.type;
+      var keepOriginal = scale === 1 && file.size <= 600 * 1024 && /^image\/(png|jpeg|gif)$/.test(file.type);
+      if (!keepOriginal) {
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(im, 0, 0, w, h);
+        // Screenshots stay sharper as PNG; use it when it is small enough.
+        var png = file.type === 'image/png' ? c.toDataURL('image/png') : '';
+        if (png && png.length * 0.75 <= 600 * 1024) { dataUrl = png; type = 'image/png'; }
+        else { dataUrl = c.toDataURL('image/jpeg', 0.84); type = 'image/jpeg'; }
+      }
+      var base64 = dataUrl.split(',')[1] || '';
+      cb({ name: file.name || 'screenshot.png', type: type, base64: base64, dataUrl: dataUrl, width: w, height: h, bytes: Math.round(base64.length * 0.75) });
+    };
+    im.src = src;
+  };
+  reader.readAsDataURL(file);
+}
+
+// Add picture files to a compose box and drop a {imageN} tag where the cursor is.
+function rbMailAddFiles(scope, files, textareaId) {
+  var list = rbMailImages(scope);
+  var queue = Array.prototype.slice.call(files || []);
+  if (!queue.length) return;
+  rbMailImageNote(scope, 'Adding…');
+  var problems = [];
+  function next() {
+    if (!queue.length) {
+      rbMailRenderImages(scope);
+      rbMailImageNote(scope, problems.join(' '));
+      return;
+    }
+    var file = queue.shift();
+    if (list.length >= RB_MAIL_IMG_MAX) { problems.push('An email can carry up to ' + RB_MAIL_IMG_MAX + ' photos.'); queue = []; next(); return; }
+    rbMailReadImage(file, function(rec, err) {
+      if (!rec) { problems.push(err); next(); return; }
+      var total = list.reduce(function(s, g) { return s + g.bytes; }, 0);
+      if (total + rec.bytes > RB_MAIL_IMG_MAX_BYTES) { problems.push(rec.name + ' would make the email too large to send.'); next(); return; }
+      rec.id = RB_MAIL_IMG_SEQ[scope] = (RB_MAIL_IMG_SEQ[scope] || 0) + 1;
+      rec.cid = 'rbimg' + rec.id + '.' + Date.now().toString(36) + '@redbird-cannabis.com';
+      list.push(rec);
+      rbMailInsertTag(textareaId, '{image' + rec.id + '}');
+      next();
+    });
+  }
+  next();
+}
+
+// Put a tag on its own line where the cursor last was in the message.
+// Cursor at the start of a line → the photo goes above that line; cursor
+// anywhere else → below the line it is on, so a sentence is never split.
+function rbMailInsertTag(textareaId, tag) {
+  var el = document.getElementById(textareaId);
+  if (!el) return;
+  var v = el.value || '';
+  var at = typeof el.selectionStart === 'number' ? el.selectionStart : v.length;
+  if (at > 0 && v.charAt(at - 1) !== '\n') {
+    var eol = v.indexOf('\n', at);
+    at = eol === -1 ? v.length : eol;
+  }
+  var before = v.slice(0, at), after = v.slice(at);
+  var ins = (before && !/\n$/.test(before) ? '\n' : '') + tag + (after && !/^\n/.test(after) ? '\n' : '');
+  el.value = before + ins + after;
+  var pos = before.length + ins.length;
+  try { el.selectionStart = el.selectionEnd = pos; } catch (e) {}
+}
+
+function rbMailPickImages(scope, input, textareaId) {
+  rbMailAddFiles(scope, input.files, textareaId);
+  input.value = '';
+}
+
+// Pasting a screenshot into the body adds it as a photo.
+function rbMailPaste(ev, scope, textareaId) {
+  var items = (ev.clipboardData && ev.clipboardData.items) || [];
+  var files = [];
+  for (var i = 0; i < items.length; i++) {
+    if (items[i].kind === 'file' && /^image\//.test(items[i].type)) { var f = items[i].getAsFile(); if (f) files.push(f); }
+  }
+  if (!files.length) return;   // ordinary text paste
+  ev.preventDefault();
+  rbMailAddFiles(scope, files, textareaId);
+}
+
+function rbMailRemoveImage(scope, id, textareaId) {
+  RB_MAIL_IMAGES[scope] = rbMailImages(scope).filter(function(g) { return g.id !== id; });
+  var el = document.getElementById(textareaId);
+  if (el) el.value = el.value.replace(new RegExp('^[ \\t]*\\{image\\s*' + id + '\\}[ \\t]*\\n?', 'gim'), '').replace(new RegExp('\\{image\\s*' + id + '\\}', 'gi'), '');
+  rbMailRenderImages(scope);
+  rbMailImageNote(scope, '');
+}
+
+function rbMailClearImages(scope) {
+  RB_MAIL_IMAGES[scope] = [];
+  rbMailRenderImages(scope);
+  rbMailImageNote(scope, '');
+}
+
+function rbMailImageChipsHtml(scope, textareaId) {
+  return rbMailImages(scope).map(function(g) {
+    return '<span style="display:inline-flex;align-items:center;gap:6px;padding:3px 8px 3px 3px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);font-size:10px;margin:2px 4px 0 0">'
+      + '<img src="' + g.dataUrl + '" alt="" style="width:34px;height:34px;object-fit:cover;border-radius:5px;display:block">'
+      + '<span style="font-family:\'Space Mono\',monospace;color:var(--text)">{image' + g.id + '}</span>'
+      + '<span style="color:var(--text-faint)">' + Math.max(1, Math.round(g.bytes / 1024)) + 'KB</span>'
+      + '<span onclick="rbMailRemoveImage(\'' + scope + '\',' + g.id + ',\'' + textareaId + '\')" title="Remove this photo" style="cursor:pointer;color:var(--text-faint);font-size:13px;line-height:1">×</span>'
+      + '</span>';
+  }).join('');
+}
+
+function rbMailRenderImages(scope) {
+  var box = document.getElementById('rbMailImgs-' + scope);
+  if (box) box.innerHTML = rbMailImageChipsHtml(scope, box.getAttribute('data-textarea') || '');
+}
+
+// The "+ Add photo" control, shared by every compose box.
+function rbMailImageControlsHtml(scope, textareaId) {
+  return '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">'
+    + '<label style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px dashed var(--border);border-radius:6px;cursor:pointer;font-size:11px;color:var(--text-muted)">'
+    + '<span>+ Add photo or screenshot</span>'
+    + '<input type="file" accept="image/*" multiple style="display:none" onchange="rbMailPickImages(\'' + scope + '\', this, \'' + textareaId + '\')">'
+    + '</label>'
+    + '<span style="font-size:10.5px;color:var(--text-faint)">or paste a screenshot into the message. It shows where its {image} tag sits.</span>'
+    + '</div>'
+    + '<div id="rbMailImgs-' + scope + '" data-textarea="' + textareaId + '" style="margin-top:4px">' + rbMailImageChipsHtml(scope, textareaId) + '</div>'
+    + '<div id="rbMailImgNote-' + scope + '" style="font-size:10.5px;color:var(--red);min-height:0"></div>';
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  EMAIL DRAFT HOPPER
+//  Drafts wait in the "Email Drafts" tab of CRM Master (see Code.gs).
+//  They show at the top of the Campaigns page. Review opens one in the
+//  normal composer; nothing is sent until Approve & Send is pressed.
+// ══════════════════════════════════════════════════════════════════════
+var RB_DRAFTS = [];             // last list read from the sheet
+var RB_DRAFTS_STATE = 'idle';   // idle | loading | ready | error | needs-backend
+var RB_DRAFTS_ERROR = '';
+var RB_DRAFTS_SHOW_DONE = false;
+var RB_ACTIVE_DRAFT = null;     // the draft open in the composer
+
+function rbDraftUser() { return (typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : 'Unknown'; }
+
+// Small read/write helpers for the Apps Script backend.
+function rbBackendGet(params, cb) {
+  var cbName = 'rb_be_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  var done = false;
+  function finish(res) {
+    if (done) return;
+    done = true;
+    try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+    var tag = document.getElementById(cbName);
+    if (tag && tag.parentNode) tag.parentNode.removeChild(tag);
+    cb(res);
+  }
+  window[cbName] = function(res) { finish(res || { ok: false, error: 'Empty reply' }); };
+  var qs = Object.keys(params).map(function(k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k] == null ? '' : params[k]); }).join('&');
+  var s = document.createElement('script');
+  s.id = cbName;
+  s.src = ACTIVITY_LOG_URL + '?' + qs + '&callback=' + cbName;
+  s.onerror = function() { finish({ ok: false, error: 'Could not reach the CRM backend.' }); };
+  setTimeout(function() { finish({ ok: false, error: 'The CRM backend took too long to answer.' }); }, 25000);
+  document.body.appendChild(s);
+}
+function rbBackendPost(payload, cb) {
+  fetch(ACTIVITY_LOG_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(payload) })
+    .then(function(r) { return r.json(); })
+    .then(function(res) { cb(res || { ok: false, error: 'Empty reply' }); })
+    .catch(function(err) { cb({ ok: false, error: 'Could not reach the CRM backend (' + err.message + ').' }); });
+}
+
+// The note as shown to people: the generator's bookkeeping line is left out.
+function rbDraftNote(notes) {
+  return String(notes || '').replace(/^Harvests:.*$/m, '').trim();
+}
+
+// Ask the backend to build this week's market update now (same thing the
+// weekly schedule does). It only adds a draft to the hopper; nothing is sent.
+function buildMarketDraftNow() {
+  var btn = document.getElementById('draftMarketBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Building…'; }
+  rbBackendGet({ action: 'generateMarketDraft' }, function(res) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Build market update'; }
+    if (res && res.ok && res.created) {
+      showToast('Market update added to the hopper (' + res.newCount + ' new strain' + (res.newCount === 1 ? '' : 's') + ')');
+    } else if (res && res.ok && res.created === false) {
+      showToast(res.message || 'Nothing new to announce.');
+    } else if (res && res.ok) {
+      showToast('This needs the updated Code.gs deployed in Apps Script.');
+    } else {
+      showToast('Could not build the market update: ' + ((res && res.error) || 'unknown error'));
+    }
+    loadEmailDrafts();
+  });
+}
+
+function loadEmailDrafts(cb) {
+  RB_DRAFTS_STATE = 'loading';
+  renderDraftHopper();
+  rbBackendGet({ action: 'listEmailDrafts', status: 'all' }, function(res) {
+    if (res && res.ok && Array.isArray(res.drafts)) {
+      RB_DRAFTS = res.drafts;
+      RB_DRAFTS_STATE = 'ready';
+    } else if (res && res.ok) {
+      // An older Code.gs answers this with the activity log instead of drafts.
+      RB_DRAFTS_STATE = 'needs-backend';
+    } else {
+      RB_DRAFTS_STATE = 'error';
+      RB_DRAFTS_ERROR = (res && res.error) || 'Unknown error';
+    }
+    renderDraftHopper();
+    if (typeof cb === 'function') cb();
+  });
+}
+
+// Everyone with an email address: the Contacts tab plus the contacts on each
+// account, one entry per address.
+function rbAllContactRecipients() {
+  var seen = {}, out = [];
+  function add(name, email, account, title) {
+    email = String(email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+    var key = email.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    out.push({ name: String(name || '').trim(), email: email, account: String(account || '').trim(), title: title || '' });
+  }
+  (window.CONTACTS_DATA || []).forEach(function(c) {
+    if (c) add(((c.firstName || '') + ' ' + (c.lastName || '')).trim(), c.email, c.tradeName, c.title);
+  });
+  Object.keys(window.ACCOUNT_DATA || {}).forEach(function(acct) {
+    ((ACCOUNT_DATA[acct] || {}).contacts || []).forEach(function(c) { if (c) add(c.name, c.email, acct, c.title); });
+  });
+  return out;
+}
+
+// Who a draft goes to. Waits for the Contacts tab if it has not loaded yet.
+function rbDraftRecipients(d, cb) {
+  if (d.audience === 'custom') {
+    cb((d.recipients || []).filter(function(r) { return r && r.email; }).map(function(r) {
+      return { name: r.name || '', email: r.email, account: r.account || '', title: r.title || '' };
+    }));
+    return;
+  }
+  if (window._contactsLoaded) { cb(rbAllContactRecipients()); return; }
+  if (typeof loadContacts === 'function') loadContacts();
+  var tries = 0;
+  var t = setInterval(function() {
+    tries++;
+    if (window._contactsLoaded || tries >= 24) { clearInterval(t); cb(rbAllContactRecipients()); }
+  }, 500);
+}
+
+function rbDraftAudienceLabel(d) {
+  if (d.audience === 'custom') { var n = (d.recipients || []).length; return n + ' chosen recipient' + (n === 1 ? '' : 's'); }
+  return 'All contacts' + (window._contactsLoaded ? ' (' + rbAllContactRecipients().length + ')' : '');
+}
+function rbDraftWhen(stamp) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(stamp || ''));
+  if (!m) return String(stamp || '');
+  var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function renderDraftHopper() {
+  var list = document.getElementById('draftHopperList');
+  var pending = RB_DRAFTS.filter(function(d) { return d.status === 'pending'; });
+  var stuck   = RB_DRAFTS.filter(function(d) { return d.status === 'sending'; });
+  var done    = RB_DRAFTS.filter(function(d) { return d.status === 'sent' || d.status === 'discarded'; });
+
+  // Count on the Campaigns tab in the top bar
+  var tab = document.getElementById('tab-campaigns');
+  if (tab) {
+    var badge = document.getElementById('navDraftBadge');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.id = 'navDraftBadge';
+      badge.style.cssText = 'display:none;margin-left:6px;background:#C8102E;color:#fff;border-radius:9px;padding:1px 6px;font-size:10px;font-weight:700;vertical-align:middle';
+      tab.appendChild(badge);
+    }
+    badge.textContent = pending.length;
+    badge.title = pending.length + ' email draft' + (pending.length === 1 ? '' : 's') + ' waiting for approval';
+    badge.style.display = pending.length ? 'inline-block' : 'none';
+  }
+  var count = document.getElementById('draftHopperCount');
+  if (count) count.textContent = RB_DRAFTS_STATE === 'ready' ? pending.length + ' waiting for approval' : '';
+  var histBtn = document.getElementById('draftHistoryBtn');
+  if (histBtn) histBtn.textContent = RB_DRAFTS_SHOW_DONE ? 'Hide sent & discarded' : 'Show sent & discarded (' + done.length + ')';
+  if (!list) return;
+
+  var msg = function(t) { return '<div style="font-size:12px;color:var(--text-faint);padding:6px 2px">' + t + '</div>'; };
+  if (RB_DRAFTS_STATE === 'loading' && !RB_DRAFTS.length) { list.innerHTML = msg('Loading drafts…'); return; }
+  if (RB_DRAFTS_STATE === 'needs-backend') { list.innerHTML = msg('The draft hopper needs the updated Code.gs deployed in Apps Script. Once that is live, press Refresh.'); return; }
+  if (RB_DRAFTS_STATE === 'error') { list.innerHTML = msg('Could not load drafts: ' + escH(RB_DRAFTS_ERROR) + ' Press Refresh to try again.'); return; }
+
+  var btn = function(label, call, primary) {
+    return '<button onclick="' + call + '" style="' + (primary ? 'background:var(--red);color:#fff;border:none;' : 'background:var(--surface-2);color:var(--text);border:1px solid var(--border);')
+      + 'border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:inherit">' + label + '</button>';
+  };
+  var row = function(d, meta, actions, faded) {
+    var open = RB_ACTIVE_DRAFT && RB_ACTIVE_DRAFT.id === d.id;
+    return '<div class="camp-saved-item" style="align-items:flex-start' + (faded ? ';opacity:.7' : '') + '">'
+      + '<div class="camp-saved-item-info">'
+      +   '<div class="camp-saved-item-name" style="white-space:normal">' + escH(d.subject || '(no subject)') + (open ? ' <span style="color:var(--red);font-weight:600">· open in composer</span>' : '') + '</div>'
+      +   '<div class="camp-saved-item-meta">' + meta + '</div>'
+      +   (d.notes ? '<div class="camp-saved-item-meta" style="font-style:italic;white-space:normal">' + escH(rbDraftNote(d.notes)) + '</div>' : '')
+      + '</div>'
+      + '<div class="camp-saved-item-actions">' + actions + '</div></div>';
+  };
+  var id = function(d) { return "'" + String(d.id).replace(/[^A-Za-z0-9_-]/g, '') + "'"; };
+  var h = '';
+  stuck.forEach(function(d) {
+    h += row(d, '<span style="color:#B45309;font-weight:600">Send started ' + escH(rbDraftWhen(d.updatedAt)) + (d.reviewedBy ? ' by ' + escH(d.reviewedBy) : '')
+      + ' and never reported finishing.</span> Some recipients may already have it. Check Gmail Sent before sending again.',
+      btn('Mark as sent', 'rbDraftSetStatus(' + id(d) + ',\'sent\')') + btn('Back to pending', 'rbDraftSetStatus(' + id(d) + ',\'pending\')'));
+  });
+  pending.forEach(function(d) {
+    h += row(d, escH(d.source) + ' · ' + escH(rbDraftWhen(d.createdAt)) + ' · ' + escH(rbDraftAudienceLabel(d)),
+      btn('Review', 'reviewEmailDraft(' + id(d) + ')', true) + btn('Discard', 'discardEmailDraft(' + id(d) + ')'));
+  });
+  if (!pending.length && !stuck.length) h += msg('Nothing waiting. New drafts land here for your approval before anything is sent.');
+  if (RB_DRAFTS_SHOW_DONE) {
+    done.slice(0, 40).forEach(function(d) {
+      var meta = d.status === 'sent'
+        ? 'Sent ' + escH(rbDraftWhen(d.sentAt)) + ' · ' + d.sentCount + ' delivered' + (d.failedCount ? ', ' + d.failedCount + ' failed' : '') + (d.reviewedBy ? ' · approved by ' + escH(d.reviewedBy) : '')
+        : 'Discarded ' + escH(rbDraftWhen(d.updatedAt)) + (d.reviewedBy ? ' by ' + escH(d.reviewedBy) : '');
+      h += row(d, escH(d.source) + ' · ' + meta, d.status === 'discarded' ? btn('Restore', 'rbDraftSetStatus(' + id(d) + ',\'pending\')') : '', true);
+    });
+  }
+  list.innerHTML = h;
+}
+
+function toggleDraftHistory() { RB_DRAFTS_SHOW_DONE = !RB_DRAFTS_SHOW_DONE; renderDraftHopper(); }
+
+function rbFindDraft(id) { return RB_DRAFTS.filter(function(d) { return d.id === id; })[0] || null; }
+
+function rbDraftSetStatus(id, status, extra, cb) {
+  var p = { action: 'setEmailDraftStatus', id: id, status: status, user: rbDraftUser() };
+  Object.keys(extra || {}).forEach(function(k) { p[k] = extra[k]; });
+  rbBackendGet(p, function(res) {
+    if (typeof cb === 'function') { cb(res); return; }
+    if (!res || !res.ok) alert('Could not update that draft: ' + ((res && res.error) || 'unknown error'));
+    loadEmailDrafts();
+  });
+}
+
+function discardEmailDraft(id) {
+  var d = rbFindDraft(id);
+  if (!d) return;
+  if (!confirm('Discard the draft "' + (d.subject || '(no subject)') + '"?\n\nIt will not be sent. You can restore it from "Show sent & discarded".')) return;
+  rbDraftSetStatus(id, 'discarded', null, function(res) {
+    if (!res || !res.ok) { alert('Could not discard that draft: ' + ((res && res.error) || 'unknown error')); loadEmailDrafts(); return; }
+    if (RB_ACTIVE_DRAFT && RB_ACTIVE_DRAFT.id === id) rbStopReviewingDraft();
+    loadEmailDrafts();
+  });
+}
+
+// Fill the composer's button rows from a list of {text,url,color}.
+function rbSetCampButtons(buttons) {
+  var list = document.getElementById('campButtonsList');
+  if (!list) return;
+  list.innerHTML = '';
+  (buttons && buttons.length ? buttons : [{ text: 'Place an Order', url: '{portal}', color: '#C8102E' }]).forEach(function(b) {
+    addCampButton();
+    var rowEl = list.lastElementChild;
+    var inputs = rowEl.querySelectorAll('input');
+    inputs[0].value = b.text || '';
+    inputs[1].value = b.url || '';
+    var sel = rowEl.querySelector('select');
+    if (sel && b.color) { sel.value = b.color; if (sel.value !== b.color) sel.selectedIndex = 0; }
+  });
+}
+
+// Open a draft in the composer for review.
+function reviewEmailDraft(id) {
+  var d = rbFindDraft(id);
+  if (!d) return;
+  // Already open: go back to it as it was left, edits and all.
+  if (RB_ACTIVE_DRAFT && RB_ACTIVE_DRAFT.id === id && CAMP_RECIPIENTS.length) { openCampaignComposeModal(); return; }
+  var bodyEl = document.getElementById('campBody');
+  var typed = (bodyEl.value || '').trim();
+  if (typed && !confirm('Opening this draft replaces the email and recipients currently in the composer. Continue?')) return;
+  rbDraftRecipients(d, function(recips) {
+    RB_ACTIVE_DRAFT = { id: d.id, source: d.source, createdAt: d.createdAt, notes: d.notes, audience: d.audience, claimed: false };
+    document.getElementById('campSubject').value = d.subject || '';
+    bodyEl.value = d.body || '';
+    rbSetCampButtons(d.buttons);
+    rbMailClearImages('camp');
+    CAMP_RECIPIENTS = recips;
+    renderCampAccountList();
+    renderCampRecipients();
+    updateCampSendSummary();
+    rbRenderDraftBanner();
+    renderDraftHopper();
+    if (!recips.length) { alert('This draft has no recipients yet. Contacts may still be loading. Close the composer and press Review again in a moment.'); return; }
+    openCampaignComposeModal();
+  });
+}
+
+// The strip at the top of the composer while a hopper draft is open.
+function rbRenderDraftBanner() {
+  var el = document.getElementById('campDraftBanner');
+  var sendBtn = document.getElementById('campSendBtn');
+  var saveBtn = document.getElementById('campSaveDraftBtn');
+  if (saveBtn) saveBtn.textContent = RB_ACTIVE_DRAFT ? 'Save Draft Changes' : 'Save to Draft Hopper';
+  if (!RB_ACTIVE_DRAFT) {
+    if (el) el.style.display = 'none';
+    if (sendBtn && !/^Sending/.test(sendBtn.textContent)) sendBtn.textContent = 'Send Campaign';
+    return;
+  }
+  var d = RB_ACTIVE_DRAFT;
+  if (sendBtn && !/^Sending/.test(sendBtn.textContent)) sendBtn.textContent = 'Approve & Send';
+  if (!el) return;
+  el.style.display = 'block';
+  el.innerHTML = '<div style="display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap">'
+    + '<div style="flex:1;min-width:220px"><div style="font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--red);font-family:\'Space Mono\',monospace">Draft from the hopper</div>'
+    + '<div style="font-size:12px;color:var(--text-muted);margin-top:2px">' + escH(d.source) + ' · ' + escH(rbDraftWhen(d.createdAt))
+    + '. Edit anything below. Nothing is sent until you press Approve &amp; Send.</div>'
+    + (d.notes ? '<div style="font-size:12px;color:var(--text);margin-top:4px;font-style:italic">' + escH(rbDraftNote(d.notes)) + '</div>' : '') + '</div>'
+    + '<button onclick="discardEmailDraft(\'' + String(d.id).replace(/[^A-Za-z0-9_-]/g, '') + '\')" style="background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit">Discard Draft</button>'
+    + '<button onclick="rbStopReviewingDraft()" style="background:var(--surface);border:1px solid var(--border);border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:600;cursor:pointer;font-family:inherit" title="Keep the draft in the hopper and use the composer for something else">Stop Reviewing</button>'
+    + '</div>';
+}
+
+function rbClearActiveDraft() {
+  RB_ACTIVE_DRAFT = null;
+  rbRenderDraftBanner();
+  renderDraftHopper();
+}
+
+// Leave the draft in the hopper untouched and empty the composer.
+function rbStopReviewingDraft() {
+  rbClearActiveDraft();
+  document.getElementById('campSubject').value = '';
+  document.getElementById('campBody').value = '';
+  rbSetCampButtons(null);
+  rbMailClearImages('camp');
+  CAMP_RECIPIENTS = [];
+  renderCampAccountList();
+  renderCampRecipients();
+  updateCampSendSummary();
+  closeCampaignComposeModal();
+}
+
+// What is in the composer right now, as a draft record.
+function rbComposerDraft() {
+  var all = rbAllContactRecipients();
+  var mine = {};
+  CAMP_RECIPIENTS.forEach(function(r) { mine[String(r.email).toLowerCase()] = true; });
+  var isEveryone = window._contactsLoaded && all.length > 0 && CAMP_RECIPIENTS.length === all.length
+    && all.every(function(r) { return mine[r.email.toLowerCase()]; });
+  return {
+    subject: (document.getElementById('campSubject').value || '').trim(),
+    body: document.getElementById('campBody').value || '',
+    buttons: getCampButtons(),
+    audience: isEveryone ? 'all-contacts' : 'custom',
+    recipients: isEveryone ? [] : CAMP_RECIPIENTS.map(function(r) { return { name: r.name, email: r.email, account: r.account }; })
+  };
+}
+
+// "Save to Draft Hopper" / "Save Draft Changes" in the composer.
+function saveComposerAsDraft(cb) {
+  var d = rbComposerDraft();
+  if (!d.subject && !d.body.trim()) { alert('Add a subject or a message first.'); return; }
+  var quiet = typeof cb === 'function';
+  if (JSON.stringify(d.recipients).length > 45000) {
+    // Too long for one sheet cell. When approving, keep going without the list; otherwise say so.
+    if (quiet) d.recipients = [];
+    else { alert('That recipient list is too long to store with a draft. Save the recipients as a Group instead, or use all contacts.'); return; }
+  }
+  if (!quiet && rbMailImages('camp').length && !confirm('Photos are not stored with a draft. You will need to add them again when you review it. Save anyway?')) return;
+  if (RB_ACTIVE_DRAFT) d.id = RB_ACTIVE_DRAFT.id;
+  else d.source = 'crm';
+  rbBackendPost({ action: 'saveEmailDraft', draft: d, user: rbDraftUser() }, function(res) {
+    if (!res || !res.ok) {
+      var why = (res && res.error) || 'unknown error';
+      if (quiet) cb(false, why); else showCampStatus('Draft not saved: ' + why, 'error');
+      return;
+    }
+    if (quiet) { cb(true); return; }
+    showCampStatus(res.created ? '✓ Saved to the draft hopper' : '✓ Draft changes saved', 'success');
+    loadEmailDrafts();
+  });
+}
+
+// Approve & Send, step 1: record the final wording, then claim the draft so
+// it cannot be sent twice, then hand back to the normal campaign send.
+function rbApproveDraftThenSend() {
+  var d = RB_ACTIVE_DRAFT;
+  var n = CAMP_RECIPIENTS.length;
+  var subject = (document.getElementById('campSubject').value || '').trim();
+  if (!confirm('Approve and send "' + subject + '" to ' + n + ' recipient' + (n === 1 ? '' : 's') + '?\n\nThis sends real email and cannot be undone.')) return;
+  var btn = document.getElementById('campSendBtn');
+  btn.disabled = true;
+  btn.textContent = 'Approving…';
+  function fail(why) {
+    btn.disabled = false;
+    btn.textContent = 'Approve & Send';
+    showCampStatus('Not sent: ' + why, 'error');
+    loadEmailDrafts();   // show the draft's real state in the hopper
+  }
+  saveComposerAsDraft(function(ok, why) {
+    if (!ok) { fail(why); return; }
+    rbDraftSetStatus(d.id, 'sending', null, function(res) {
+      if (!res || !res.ok) { fail((res && res.error) || 'could not claim the draft'); return; }
+      d.claimed = true;
+      sendCampaign();
+    });
+  });
+}
+
+// Approve & Send, last step: called by sendCampaign when the run finishes.
+function rbFinishDraftSend(sent, failed) {
+  var d = RB_ACTIVE_DRAFT;
+  if (!d || !d.claimed) return;
+  rbDraftSetStatus(d.id, 'sent', { sentCount: sent, failedCount: failed }, function(res) {
+    if (!res || !res.ok) alert('The emails went out, but the hopper could not be updated (' + ((res && res.error) || 'unknown error') + '). Press "Mark as sent" on that draft in the hopper.');
+    rbClearActiveDraft();
+    loadEmailDrafts();
+  });
+}
+
+// Read the hopper shortly after the CRM opens so the count shows on the Campaigns tab.
+setTimeout(function() { if (RB_DRAFTS_STATE === 'idle') loadEmailDrafts(); }, 3000);
+
 function insertPlaceholder(tag) {
   var el = document.getElementById('campBody');
   if (!el) return;
@@ -11739,35 +12437,48 @@ function buildCampaignPortalUrl(recipient) {
     + '&email=' + encodeURIComponent(recipient && recipient.email ? recipient.email : '');
 }
 
-function buildEmailHtml(bodyText, portalUrl, customButtons) {
-  var h = '<div style="font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,sans-serif;max-width:640px;margin:0 auto;color:#111;background:#fff">';
-  // Banner
-  h += '<div style="background:#fff;padding-top:20px;text-align:center"><img src="'+REDBIRD_LOGO_URI+'" alt="Redbird Cannabis" style="width:100%;height:auto;display:block"></div>';
-  // Date
-  h += '<div style="padding:24px 28px 0">';
-  h += '<div style="font-size:12px;color:#999;margin-bottom:16px">'+new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})+'</div></div>';
-  // Body
-  h += '<div style="padding:0 28px 24px;font-size:14px;line-height:1.7;color:#333">'+bodyText.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>')+'</div>';
-  // CTA buttons
-  var btns = customButtons || [];
-  if (btns.length === 0 && portalUrl) {
-    btns = [{ text: 'Place an Order', url: portalUrl, color: '#C8102E' }];
-  }
-  if (btns.length > 0) {
-    h += '<div style="text-align:center;padding:0 28px 24px">';
-    btns.forEach(function(btn) {
-      var btnUrl = btn.url.replace(/\{portal\}/gi, portalUrl || '');
-      h += '<a href="'+btnUrl+'" style="display:inline-block;background:'+btn.color+';color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:700;letter-spacing:1px;margin:4px 6px">'+escH(btn.text)+'</a>';
-    });
-    h += '</div>';
-  }
-  // Footer
-  h += '<div style="padding:20px 28px;border-top:1px solid #e8e8e8">';
-  h += '<div style="font-size:13px;font-weight:600;color:#111">'+escH(CRM_USER||'')+'</div>';
-  h += '<div style="font-size:11px;color:#999;margin-top:2px">Redbird Cannabis</div>';
-  h += '<div style="font-size:10px;color:#bbb;margin-top:8px">Washington State i502</div>';
-  h += '</div></div>';
-  return h;
+// The buttons for one recipient: the ones in the composer (or the default
+// "Place an Order"), with {portal} swapped for that recipient's link.
+function campButtonsFor(portalUrl, customButtons) {
+  var btns = (customButtons || getCampButtons()).slice();
+  if (btns.length === 0 && portalUrl) btns = [{ text: 'Place an Order', url: portalUrl, color: '#C8102E' }];
+  return btns.map(function(b) {
+    return { text: b.text, color: b.color, url: String(b.url || '').replace(/\{portal\}/gi, portalUrl || '') };
+  });
+}
+
+// Campaign email, in the shared Redbird layout.
+//   opts.headline  big line at the top (the subject line)
+//   opts.forSend   true when building the real message (photos point at the
+//                  copies sent inside the email); false for an on-screen preview
+function buildEmailHtml(bodyText, portalUrl, customButtons, opts) {
+  opts = opts || {};
+  return rbMailCard({
+    headline: opts.headline || '',
+    bodyHtml: rbMailBody(bodyText, opts.images || rbMailImages('camp'), !!opts.forSend),
+    buttons: campButtonsFor(portalUrl, customButtons || []),
+    signature: { name: CRM_USER || '' },
+    footnote: 'Washington State i502'
+  });
+}
+
+// Open the campaign email in a pop-up, written for the first recipient.
+function previewCampaignEmail() {
+  var subject = (document.getElementById('campSubject').value || '').trim();
+  var bodyTpl = (document.getElementById('campBody').value || '').trim();
+  if (!bodyTpl) { alert('Write your email first.'); return; }
+  var r = CAMP_RECIPIENTS[0] || { name: 'Test User', email: '', account: 'Test Account' };
+  var portalUrl = buildCampaignPortalUrl(r);
+  var personalized = bodyTpl
+    .replace(/\{name\}/gi, String(r.name || '').split(' ')[0] || 'there')
+    .replace(/\{account\}/gi, r.account || '')
+    .replace(/\{portal\}/gi, portalUrl);
+  var w = window.open('', '_blank', 'width=700,height=900');
+  if (!w) { showCampStatus('Pop-up blocked. Allow pop-ups to preview.', 'error'); return; }
+  w.document.open();
+  w.document.write(rbEmailDoc(buildEmailHtml(personalized, portalUrl, getCampButtons(), { headline: subject })));
+  w.document.close();
+  w.document.title = (subject || 'Email') + ' · preview';
 }
 function sendTestEmail() {
   if (!gmailToken) { initGmailAuth(function(){ sendTestEmail(); }); return; }
@@ -11793,9 +12504,13 @@ function sendTestEmail() {
     .replace(/\{name\}/gi, testName)
     .replace(/\{account\}/gi, testAccount)
     .replace(/\{portal\}/gi, portalUrl);
-  var htmlBody = buildEmailHtml(personalized, portalUrl, getCampButtons());
-  var emailContent = ['To: ' + testEmail, 'Subject: ' + mimeEncodeSubject('[TEST] ' + subject), 'MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8', '', htmlBody].join('\r\n');
-  var encoded = btoa(unescape(encodeURIComponent(emailContent))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  var testButtons = campButtonsFor(portalUrl);
+  var htmlBody = buildEmailHtml(personalized, portalUrl, testButtons, { headline: subject, forSend: true });
+  var encoded = rbMailRaw(rbBuildMime({
+    to: testEmail, subject: '[TEST] ' + subject,
+    html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, testButtons),
+    inline: rbMailImages('camp')
+  }));
 
   fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
     method: 'POST',
@@ -11839,6 +12554,8 @@ function sendCampaign() {
   if (!subject) { alert('Please enter a subject.'); return; }
   if (!bodyTpl)  { alert('Please write your email.'); return; }
   if (!CAMP_RECIPIENTS.length) { alert('No recipients selected.'); return; }
+  // A draft from the hopper is approved (and claimed) first; that step calls back in here.
+  if (RB_ACTIVE_DRAFT && !RB_ACTIVE_DRAFT.claimed) { rbApproveDraftThenSend(); return; }
 
   var btn = document.getElementById('campSendBtn');
   var statusEl = document.getElementById('campStatus');
@@ -11861,6 +12578,7 @@ function sendCampaign() {
       });
       renderCampSentLog();
       updateCampTracking();
+      rbFinishDraftSend(sent, failed);   // marks a hopper draft as sent; does nothing otherwise
 
       if (failed === 0) {
         showCampStatus('Campaign sent to '+sent+' recipient'+(sent!==1?'s':''), 'success');
@@ -11878,12 +12596,16 @@ function sendCampaign() {
     var r = CAMP_RECIPIENTS[idx];
     var portalUrl = buildCampaignPortalUrl(r);
     var personalized = bodyTpl
-      .replace(/\{name\}/gi, r.name.split(' ')[0] || r.name)
+      .replace(/\{name\}/gi, String(r.name || '').split(' ')[0] || 'there')
       .replace(/\{account\}/gi, r.account)
       .replace(/\{portal\}/gi, portalUrl);
-    var htmlBody = buildEmailHtml(personalized, portalUrl, getCampButtons());
-    var emailContent = ['To: '+r.email,'Subject: '+mimeEncodeSubject(subject),'MIME-Version: 1.0','Content-Type: text/html; charset=utf-8','',htmlBody].join('\r\n');
-    var encoded = btoa(unescape(encodeURIComponent(emailContent))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    var recipButtons = campButtonsFor(portalUrl);
+    var htmlBody = buildEmailHtml(personalized, portalUrl, recipButtons, { headline: subject, forSend: true });
+    var encoded = rbMailRaw(rbBuildMime({
+      to: r.email, subject: subject,
+      html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, recipButtons),
+      inline: rbMailImages('camp')
+    }));
 
     btn.textContent = 'Sending ' + (idx + 1) + '/' + total + '...';
 
