@@ -1230,11 +1230,12 @@ var MARKET_COPY_OUTRO =
   "Our full-gram prerolls now come in every pack size your shelf needs:\n" +
   "- 1g single\n- 2pk (1g each)\n- 5pk (1g each)\n- 14pk (1g each)\n\n" +
   ".5G PREROLL PACKS\n" +
-  "- 10pk (.5g each)\n- 28pk (.5g each)\n\n" +
+  "- 2pk (.5g each)\n- 10pk (.5g each)\n- 28pk (.5g each)\n\n" +
   "EVERY SIZE IN ONE PLACE\n" +
   "- Flower: 3.5g, 7g, 28g\n" +
   "- Micro Buds: 14g\n" +
-  "- Joints: 1g, 2pk, 5pk, 10pk, 14pk, 28pk\n" +
+  "- 1g Joints: single, 2pk, 5pk, 14pk\n" +
+  "- .5g Joints: 2pk, 10pk, 28pk\n" +
   "- Infused: 1g hash preroll, 5pk hash prerolls\n" +
   "- Vapes: 1g cured resin carts, 1g live resin carts, 1g disposables\n\n" +
   "Thanks,\nJosh Ruhlman";
