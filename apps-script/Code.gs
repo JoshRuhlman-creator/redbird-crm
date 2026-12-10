@@ -1194,7 +1194,8 @@ function TEST_addEmailDraft() {
 // Delivery date: the harvest's "Week Of" date + 7 days.
 // Genetics/type: the Cultivation Overview tab (Strain / Genetics / Type columns).
 // Strain art:    <MARKET_THUMB_BASE><strain-name>.png, used only if that file
-//                is really there; otherwise beta-buds.png if present, else no picture.
+//                is really there; otherwise the Beta Buds thumbnail for the strain's
+//                type (beta-buds-indica.png etc.), else no picture.
 //
 // A harvest already listed in an earlier market draft (pending or sent) is not
 // "new" again: it moves to the "still open" section. No new harvests = no draft.
@@ -1210,6 +1211,7 @@ var MARKET_DELIVERY_DAYS  = 7;
 var MARKET_THUMB_BASE     = 'https://joshruhlman-creator.github.io/redbird-crm/thumbs/';
 var MARKET_THUMB_FALLBACK = 'beta-buds';
 var MARKET_SOURCE         = 'market-weekly';
+var MARKET_MENU_URL       = 'https://wa.cultiveramarket.com/bm/market/redbird';
 // Name on the sheets → name customers see. Looked up on the sheets by the old
 // name; shown in the email (and matched to art) by the new one.
 var MARKET_STRAIN_RENAMES = { 'Colonel Crunch': 'Blue Lobster' };
@@ -1269,18 +1271,21 @@ function readMarketHarvests() {
   return out;
 }
 
-// { 'strain name (lowercase)': { genetics, type } } from Cultivation Overview.
+// { 'strain name (lowercase)': { genetics, type, breeder } } from Cultivation Overview.
 function readStrainGenetics() {
   var sh = SpreadsheetApp.openById(MARKET_CULT_ID).getSheetByName(MARKET_CULT_TAB);
   if (!sh) throw new Error('Cultivation Overview has no "' + MARKET_CULT_TAB + '" tab.');
   var values = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 8)).getDisplayValues();
   var h = _mktHeader(values, ['Strain', 'Genetics', 'Type']);
+  var breederCol = h ? values[h.row].map(function(v) { return _mktKey(v); }).indexOf('breeder') : -1;
   if (!h) throw new Error('Could not find the Strain / Genetics / Type headers on the Cultivation Overview tab.');
   var map = {};
   for (var r = h.row + 1; r < values.length; r++) {
     var name = _mktKey(values[r][h.col['Strain']]);
     if (!name || name === 'open' || map[name]) continue;
-    map[name] = { genetics: String(values[r][h.col['Genetics']] || '').trim(), type: String(values[r][h.col['Type']] || '').trim() };
+    var breeder = breederCol >= 0 ? String(values[r][breederCol] || '').trim() : '';
+    if (/^(unknown|n\/?a|-+)$/i.test(breeder)) breeder = '';
+    map[name] = { genetics: String(values[r][h.col['Genetics']] || '').trim(), type: String(values[r][h.col['Type']] || '').trim(), breeder: breeder };
   }
   return map;
 }
@@ -1294,10 +1299,14 @@ function _mktUrlExists(url) {
   _MKT_THUMB_SEEN[url] = ok;
   return ok;
 }
-function marketThumbUrl(displayName) {
+// The strain's own thumbnail if it is hosted; otherwise the Beta Buds one for
+// its type (beta-buds-indica / -sativa / -hybrid.png).
+function marketThumbUrl(displayName, type) {
   var own = MARKET_THUMB_BASE + _mktSlug(displayName) + '.png';
   if (_mktUrlExists(own)) return own;
-  var fb = MARKET_THUMB_BASE + MARKET_THUMB_FALLBACK + '.png';
+  var t = _mktSlug(type);
+  if (!t) return '';
+  var fb = MARKET_THUMB_BASE + MARKET_THUMB_FALLBACK + '-' + t + '.png';
   return _mktUrlExists(fb) ? fb : '';
 }
 
@@ -1322,11 +1331,12 @@ function buildWeeklyMarketDraft() {
 
   function line(h) {
     var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
-    var g = genetics[_mktKey(h.strain)] || genetics[_mktKey(show)] || { genetics: '', type: '' };
+    var g = genetics[_mktKey(h.strain)] || genetics[_mktKey(show)] || { genetics: '', type: '', breeder: '' };
     if (!g.genetics) missing.push(show);
-    var detail = [g.genetics, g.type].filter(function(x) { return x; }).join(' · ');
-    var thumb = marketThumbUrl(show);
-    if (!thumb || thumb.indexOf('/' + MARKET_THUMB_FALLBACK + '.png') >= 0) noArt.push(show);
+    var thumb = marketThumbUrl(show, g.type);
+    if (!thumb || thumb.indexOf('/' + MARKET_THUMB_FALLBACK + '-') >= 0) noArt.push(show);
+    // the thumbnail already shows Indica / Sativa / Hybrid, so the text only repeats it when there is no picture
+    var detail = [g.genetics, thumb ? '' : g.type, g.breeder ? 'Bred by ' + g.breeder : ''].filter(function(x) { return x; }).join(' · ');
     return '- ' + show + (detail ? ': ' + detail : '') + (thumb ? ' | ' + thumb : '');
   }
   function sections(list, label) {
@@ -1351,22 +1361,22 @@ function buildWeeklyMarketDraft() {
   if (!fresh.length) return { ok: true, newCount: 0, stillCount: still.length, skipped: 'No new drying harvests since the last market update.' };
 
   var first = fresh.slice().sort(function(a, b) { return a.delivery - b.delivery; })[0].delivery;
-  var body = 'Hi {name},\n\nNew strains are in the dry room and open for pre-order on the Cultivera marketplace.\n\n'
-    + sections(fresh, 'NEW · DELIVERING');
+  var body = 'Hi there,\n\nNew strains are on the Redbird menu. They are still in the drying room, so you can pre-order now and lock in flower before it sells out.\n\n'
+    + sections(fresh, 'NEW STRAINS · DELIVERING');
   if (still.length) body += '\n\n' + sections(still, 'STILL OPEN · DELIVERING');
-  body += '\n\nReply to this email or reach out to your rep to lock in your order.';
 
   var notes = 'Auto-built from Processing 2.0 (status ' + MARKET_STATUS + '). '
     + fresh.length + ' new, ' + still.length + ' still open. Totes: '
     + harvests.map(function(h) { return (MARKET_STRAIN_RENAMES[h.strain] || h.strain) + ' ' + (h.totes || '?'); }).join(', ') + '.'
     + (missing.length ? ' No genetics found for: ' + missing.join(', ') + '.' : '')
-    + (noArt.length ? ' No strain art for: ' + noArt.join(', ') + '.' : '')
+    + (noArt.length ? ' Beta Buds thumbnail used for: ' + noArt.join(', ') + '.' : '')
     + '\nHarvests: ' + harvests.map(function(h) { return h.key; }).join('; ');
 
   return {
     ok: true, newCount: fresh.length, stillCount: still.length, missingGenetics: missing, noArt: noArt,
     subject: 'New strains on the Redbird menu · delivering ' + _mktDayLabel(first),
-    body: body, notes: notes
+    body: body, notes: notes,
+    buttons: [{ text: 'Shop the menu', url: MARKET_MENU_URL, color: '#C8102E' }]
   };
 }
 
@@ -1378,7 +1388,7 @@ function generateWeeklyMarketDraft() {
   try {
     var b = buildWeeklyMarketDraft();
     if (!b.ok || !b.newCount) { Logger.log(b.skipped || b.error); return { ok: true, created: false, message: b.skipped || '' }; }
-    var id = addEmailDraft({ source: MARKET_SOURCE, subject: b.subject, body: b.body, audience: 'all-contacts', notes: b.notes });
+    var id = addEmailDraft({ source: MARKET_SOURCE, subject: b.subject, body: b.body, buttons: b.buttons, audience: 'all-contacts', notes: b.notes });
     Logger.log('Added market draft ' + id);
     return { ok: true, created: true, id: id, newCount: b.newCount, stillCount: b.stillCount, missingGenetics: b.missingGenetics, noArt: b.noArt };
   } catch (e) {
