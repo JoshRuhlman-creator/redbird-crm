@@ -893,6 +893,14 @@ function doGet(e) {
       });
       return buildResponse({ ok: true, drafts: edOut, count: edOut.length }, callback);
     }
+    // Email tracking: 'o' = open image, 'k' = click (called by go.html)
+    if (action === 'o' || action === 'k') {
+      logEmailEvent(action === 'o' ? 'open' : 'click', params);
+      return ContentService.createTextOutput('').setMimeType(ContentService.MimeType.TEXT);
+    }
+    if (action === 'registerCampaign') return buildResponse(registerEmailCampaign(params), callback);
+    if (action === 'finishCampaign')   return buildResponse(finishEmailCampaign(params), callback);
+    if (action === 'emailStats')       return buildResponse(emailCampaignStats(30), callback);
     if (action === 'generateMarketDraft') {
       return buildResponse(generateWeeklyMarketDraft(), callback);
     }
@@ -1433,6 +1441,138 @@ function installWeeklyMarketDraftTrigger() {
 function TEST_previewWeeklyMarketDraft() {
   var b = buildWeeklyMarketDraft();
   Logger.log(b.newCount ? b.subject + '\n\n' + b.body + '\n\n' + b.notes : b.skipped);
+}
+// ══════════════════════════════════════════════════════════════════════════════
+// EMAIL TRACKING — opens and clicks for campaigns sent from the CRM.
+//
+// Opens:  each campaign email carries a 1px image that calls ?action=o
+// Clicks: links go through go.html (GitHub Pages), which calls ?action=k and
+//         then forwards the reader to the real page.
+// Events land on the "EmailTracking" tab; one row per campaign on "Email Campaigns".
+// Only campaigns registered by the CRM at send time are accepted.
+// ══════════════════════════════════════════════════════════════════════════════
+var EMAIL_TRACK_TAB       = 'EmailTracking';
+var EMAIL_TRACK_HEADERS   = ['Timestamp', 'Campaign ID', 'Event', 'Email', 'Account', 'Link URL', 'User Agent', 'IP'];
+var EMAIL_CAMPAIGNS_TAB   = 'Email Campaigns';
+var EMAIL_CAMPAIGN_HEADERS = ['Campaign ID', 'Sent At', 'Subject', 'Recipients', 'Sent', 'Failed', 'Sent By', 'Draft ID', 'Status'];
+
+function _trkSheet(name, headers) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function _trkCidOk(cid) { return /^camp_[A-Za-z0-9_]{6,48}$/.test(String(cid || '')); }
+function _trkDecode(s) {
+  try {
+    s = String(s || '').replace(/[^A-Za-z0-9_\-]/g, '');
+    if (!s) return '';
+    while (s.length % 4) s += '=';
+    return Utilities.newBlob(Utilities.base64DecodeWebSafe(s)).getDataAsString('UTF-8');
+  } catch (e) { return ''; }
+}
+function _trkStamp() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'); }
+
+// Is this a campaign the CRM registered? (cached so opens stay fast)
+function _trkKnownCampaign(cid) {
+  if (!_trkCidOk(cid)) return false;
+  var cache = CacheService.getScriptCache();
+  if (cache.get('trk_' + cid) === '1') return true;
+  var sh = _trkSheet(EMAIL_CAMPAIGNS_TAB, EMAIL_CAMPAIGN_HEADERS);
+  var last = sh.getLastRow();
+  if (last < 2) return false;
+  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = ids.length - 1; i >= 0; i--) {
+    if (String(ids[i][0]) === cid) { cache.put('trk_' + cid, '1', 21600); return true; }
+  }
+  return false;
+}
+
+function registerEmailCampaign(p) {
+  var cid = String(p.cid || '');
+  if (!_trkCidOk(cid)) return { ok: false, error: 'Bad campaign id.' };
+  var sh = _trkSheet(EMAIL_CAMPAIGNS_TAB, EMAIL_CAMPAIGN_HEADERS);
+  _trkSheet(EMAIL_TRACK_TAB, EMAIL_TRACK_HEADERS);
+  if (!_trkKnownCampaign(cid)) {
+    sh.appendRow([cid, _trkStamp(), String(p.subject || '').slice(0, 300), parseInt(p.total, 10) || 0, '', '', String(p.user || '').slice(0, 120), String(p.draftId || '').slice(0, 60), 'sending']);
+    CacheService.getScriptCache().put('trk_' + cid, '1', 21600);
+  }
+  return { ok: true, registered: true, cid: cid };
+}
+
+function finishEmailCampaign(p) {
+  var cid = String(p.cid || '');
+  if (!_trkCidOk(cid)) return { ok: false, error: 'Bad campaign id.' };
+  var sh = _trkSheet(EMAIL_CAMPAIGNS_TAB, EMAIL_CAMPAIGN_HEADERS);
+  var last = sh.getLastRow();
+  if (last < 2) return { ok: false, error: 'Unknown campaign.' };
+  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = ids.length - 1; i >= 0; i--) {
+    if (String(ids[i][0]) === cid) {
+      sh.getRange(i + 2, 5, 1, 2).setValues([[parseInt(p.sent, 10) || 0, parseInt(p.failed, 10) || 0]]);
+      sh.getRange(i + 2, 9).setValue('sent');
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'Unknown campaign.' };
+}
+
+// One open or click. Quietly ignores anything that is not from a registered campaign.
+function logEmailEvent(event, p) {
+  try {
+    var cid = String(p.c || '');
+    if (!_trkKnownCampaign(cid)) return false;
+    var email = _trkDecode(p.r).trim().toLowerCase();
+    if (!/^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}$/.test(email)) return false;
+    var account = _trkDecode(p.a).replace(/[\r\n\t]/g, ' ').slice(0, 150);
+    var link = event === 'click' ? _trkDecode(p.u).slice(0, 500) : '';
+    if (link && !/^https:\/\//i.test(link)) link = '';
+    // a leading apostrophe keeps Sheets from reading text as a formula
+    function safe(v) { return /^[=+\-@]/.test(v) ? "'" + v : v; }
+    _trkSheet(EMAIL_TRACK_TAB, EMAIL_TRACK_HEADERS).appendRow([new Date().toISOString(), cid, event, safe(email), safe(account), link, '', '']);
+    return true;
+  } catch (e) { return false; }
+}
+
+// Opens and clicks per campaign, newest first (the CRM's Campaign Tracking panel).
+function emailCampaignStats(limit) {
+  var csh = _trkSheet(EMAIL_CAMPAIGNS_TAB, EMAIL_CAMPAIGN_HEADERS);
+  var clast = csh.getLastRow();
+  var camps = clast < 2 ? [] : csh.getRange(2, 1, clast - 1, EMAIL_CAMPAIGN_HEADERS.length).getDisplayValues();
+  var by = {};
+  var esh = _trkSheet(EMAIL_TRACK_TAB, EMAIL_TRACK_HEADERS);
+  var elast = esh.getLastRow();
+  if (elast > 1) {
+    esh.getRange(2, 1, elast - 1, 6).getValues().forEach(function(r) {
+      var cid = String(r[1] || ''), ev = String(r[2] || ''), em = String(r[3] || '').toLowerCase();
+      if (!cid || !em || (ev !== 'open' && ev !== 'click')) return;
+      var b = by[cid] || (by[cid] = { opens: {}, clicks: {} });
+      var bucket = ev === 'open' ? b.opens : b.clicks;
+      var x = bucket[em] || (bucket[em] = { email: em, account: String(r[4] || ''), n: 0, links: {} });
+      x.n++;
+      if (ev === 'click' && r[5]) x.links[String(r[5])] = true;
+    });
+  }
+  var out = camps.map(function(c) {
+    var b = by[c[0]] || { opens: {}, clicks: {} };
+    function list(o) {
+      return Object.keys(o).map(function(k) { return { email: o[k].email, account: o[k].account, n: o[k].n, links: Object.keys(o[k].links) }; })
+        .sort(function(a, z) { return z.n - a.n || a.email.localeCompare(z.email); });
+    }
+    var clickers = list(b.clicks), openers = list(b.opens);
+    return {
+      id: c[0], sentAt: c[1], subject: c[2], recipients: parseInt(c[3], 10) || 0,
+      sent: c[4] === '' ? null : (parseInt(c[4], 10) || 0), failed: parseInt(c[5], 10) || 0, sentBy: c[6], status: c[8],
+      uniqueOpens: openers.length, uniqueClicks: clickers.length,
+      clickers: clickers.slice(0, 500), openers: openers.slice(0, 1000).map(function(o) { return { email: o.email, account: o.account, n: o.n }; })
+    };
+  });
+  out.reverse();
+  return { ok: true, campaigns: out.slice(0, limit || 30) };
 }
 
 // ── doPost — Orders + Tasks + Batches + Reservations (write) ───

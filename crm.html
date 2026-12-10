@@ -2443,6 +2443,11 @@ select option { background: var(--surface-2); }
                   <div id="trackLastSent" style="font-size:13px;font-weight:600;color:var(--text);margin-top:6px">-</div>
                 </div>
               </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+                <div style="font-size:9px;font-weight:700;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px">Opens &amp; clicks by campaign</div>
+                <button class="camp-tpl-btn" onclick="loadCampStats()">Refresh</button>
+              </div>
+              <div id="campStatsList" style="margin-top:6px"></div>
             </div>
           </div>
 
@@ -4347,6 +4352,7 @@ function switchTab(tab, skipHistory) {
     document.getElementById('campaignsPage').style.display='block';
     renderCampaignsList();
     loadEmailDrafts();
+    loadCampStats();
   } else if(tab==='mgtpacket'){
     document.getElementById('mgtpacketPage').style.display='block';
     if (typeof renderMgtPacket === 'function') renderMgtPacket();
@@ -12375,6 +12381,97 @@ function rbFinishDraftSend(sent, failed) {
 // Read the hopper shortly after the CRM opens so the count shows on the Campaigns tab.
 setTimeout(function() { if (RB_DRAFTS_STATE === 'idle') loadEmailDrafts(); }, 3000);
 
+// ══════════════════════════════════════════════════════════════════════
+// CAMPAIGN TRACKING — opens and clicks
+// Each campaign registers with the backend before sending. If that works,
+// every email gets a 1px open image and its links go through go.html,
+// which records the click and forwards the reader. If the backend can't
+// be reached the campaign still sends, just without tracking.
+// ══════════════════════════════════════════════════════════════════════
+var RB_TRACK_GO = 'https://joshruhlman-creator.github.io/redbird-crm/go.html';
+// Links to these sites are tracked (go.html only forwards to the same list).
+// A link to any other site is left exactly as written, untracked.
+var RB_TRACK_HOSTS = ['cultiveramarket.com', 'redbird-cannabis.com', 'instagram.com', 'joshruhlman-creator.github.io'];
+var RB_CAMP_STATS = [];
+var RB_CAMP_STATS_STATE = 'idle';   // idle | loading | ready | error | needs-backend
+var RB_CAMP_STATS_OPEN = {};
+
+function rbB64u(s) {
+  return btoa(unescape(encodeURIComponent(String(s == null ? '' : s)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function rbNewCampaignId() {
+  return 'camp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+}
+function rbTrackable(url) {
+  try {
+    var u = new URL(url);
+    if (u.protocol !== 'https:' || url.indexOf(RB_TRACK_GO) === 0) return false;
+    var h = u.hostname.toLowerCase();
+    return RB_TRACK_HOSTS.some(function(d) { return h === d || h.slice(-(d.length + 1)) === '.' + d; });
+  } catch (e) { return false; }
+}
+// Adds the open image and routes trackable links through go.html.
+function rbTrackHtml(html, cid, recip) {
+  var q = 'c=' + encodeURIComponent(cid) + '&amp;r=' + rbB64u(String(recip.email || '').toLowerCase()) + '&amp;a=' + rbB64u(recip.account || '');
+  html = String(html).replace(/href="(https:\/\/[^"]+)"/g, function(m, u) {
+    var raw = u.replace(/&amp;/g, '&');
+    if (!rbTrackable(raw)) return m;
+    return 'href="' + RB_TRACK_GO + '?' + q + '&amp;u=' + rbB64u(raw) + '"';
+  });
+  var pixel = '<img src="' + ACTIVITY_LOG_URL + '?action=o&amp;' + q + '" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;opacity:0;overflow:hidden">';
+  var at = html.lastIndexOf('</body>');
+  return at >= 0 ? html.slice(0, at) + pixel + html.slice(at) : html + pixel;
+}
+
+function loadCampStats() {
+  if (RB_CAMP_STATS_STATE === 'loading') return;
+  RB_CAMP_STATS_STATE = 'loading';
+  renderCampStats();
+  rbBackendGet({ action: 'emailStats' }, function(res) {
+    if (res && res.ok && Array.isArray(res.campaigns)) { RB_CAMP_STATS = res.campaigns; RB_CAMP_STATS_STATE = 'ready'; }
+    else if (res && res.ok) { RB_CAMP_STATS_STATE = 'needs-backend'; }
+    else { RB_CAMP_STATS_STATE = 'error'; }
+    renderCampStats();
+  });
+}
+function toggleCampStats(id) {
+  RB_CAMP_STATS_OPEN[id] = !RB_CAMP_STATS_OPEN[id];
+  renderCampStats();
+}
+function renderCampStats() {
+  var el = document.getElementById('campStatsList');
+  if (!el) return;
+  var faint = 'font-size:12px;color:var(--text-faint);padding:6px 0';
+  if (RB_CAMP_STATS_STATE === 'loading' && !RB_CAMP_STATS.length) { el.innerHTML = '<div style="' + faint + '">Loading opens and clicks…</div>'; return; }
+  if (RB_CAMP_STATS_STATE === 'needs-backend') { el.innerHTML = '<div style="' + faint + '">Opens and clicks need the updated Code.gs deployed in Apps Script.</div>'; return; }
+  if (RB_CAMP_STATS_STATE === 'error' && !RB_CAMP_STATS.length) { el.innerHTML = '<div style="' + faint + '">Could not load opens and clicks. Press Refresh to try again.</div>'; return; }
+  if (!RB_CAMP_STATS.length) { el.innerHTML = '<div style="' + faint + '">No tracked campaigns yet. The next campaign you send will show here.</div>'; return; }
+  function pct(n, d) { return d ? ' <span style="color:var(--text-faint);font-weight:400">(' + Math.round(100 * n / d) + '%)</span>' : ''; }
+  var th = 'text-align:left;font-size:9px;font-weight:700;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px;padding:4px 8px 4px 0;white-space:nowrap';
+  var td = 'font-size:12px;color:var(--text);padding:6px 8px 6px 0;border-top:1px solid var(--border);vertical-align:top';
+  var h = '<table style="width:100%;border-collapse:collapse"><tr><th style="' + th + '">Campaign</th><th style="' + th + '">Sent</th><th style="' + th + '">Opened</th><th style="' + th + '">Clicked</th></tr>';
+  RB_CAMP_STATS.forEach(function(c) {
+    var base = c.sent == null ? c.recipients : c.sent;
+    var open = !!RB_CAMP_STATS_OPEN[c.id];
+    h += '<tr style="cursor:pointer" onclick="toggleCampStats(\'' + escH(c.id) + '\')" title="Show who clicked">'
+      + '<td style="' + td + '"><div style="font-weight:600">' + (open ? '▾ ' : '▸ ') + escH(c.subject || '(no subject)') + '</div>'
+      + '<div style="font-size:11px;color:var(--text-faint)">' + escH(c.sentAt || '') + (c.status === 'sending' ? ' · sending or interrupted' : '') + (c.failed ? ' · ' + c.failed + ' failed' : '') + '</div></td>'
+      + '<td style="' + td + ';font-weight:600">' + base + '</td>'
+      + '<td style="' + td + ';font-weight:600">' + c.uniqueOpens + pct(c.uniqueOpens, base) + '</td>'
+      + '<td style="' + td + ';font-weight:600">' + c.uniqueClicks + pct(c.uniqueClicks, base) + '</td></tr>';
+    if (open) {
+      var rows = (c.clickers || []).map(function(k) {
+        return '<div style="padding:3px 0;font-size:12px"><b>' + escH(k.account || k.email) + '</b> <span style="color:var(--text-faint)">' + escH(k.email) + ' · ' + k.n + ' click' + (k.n === 1 ? '' : 's') + '</span></div>';
+      }).join('');
+      h += '<tr><td colspan="4" style="padding:4px 0 10px 14px;border-top:0">'
+        + (rows ? '<div style="font-size:9px;font-weight:700;color:var(--text-faint);text-transform:uppercase;letter-spacing:0.5px;padding-bottom:2px">Clicked</div><div style="max-height:220px;overflow:auto">' + rows + '</div>'
+                : '<div style="font-size:12px;color:var(--text-faint)">No clicks yet.</div>')
+        + '</td></tr>';
+    }
+  });
+  el.innerHTML = h + '</table><div style="font-size:11px;color:var(--text-faint);padding-top:8px">Clicks are the reliable number. Opens run high because Gmail and Apple Mail load images on their own.</div>';
+}
+
 function insertPlaceholder(tag) {
   var el = document.getElementById('campBody');
   if (!el) return;
@@ -12565,6 +12662,7 @@ function sendCampaign() {
   var total = CAMP_RECIPIENTS.length;
   var sent = 0, failed = 0;
   var idx = 0;
+  var campId = rbNewCampaignId(), tracked = false;   // tracked turns on once the backend has registered the campaign
   function sendNextCamp() {
     if (idx >= total) {
       btn.disabled = false;
@@ -12578,6 +12676,7 @@ function sendCampaign() {
       });
       renderCampSentLog();
       updateCampTracking();
+      if (tracked) rbBackendGet({ action: 'finishCampaign', cid: campId, sent: sent, failed: failed }, function() { loadCampStats(); });
       rbFinishDraftSend(sent, failed);   // marks a hopper draft as sent; does nothing otherwise
 
       if (failed === 0) {
@@ -12603,7 +12702,7 @@ function sendCampaign() {
     var htmlBody = buildEmailHtml(personalized, portalUrl, recipButtons, { headline: subject, forSend: true });
     var encoded = rbMailRaw(rbBuildMime({
       to: r.email, subject: subject,
-      html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, recipButtons),
+      html: tracked ? rbTrackHtml(rbEmailDoc(htmlBody), campId, r) : rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, recipButtons),
       inline: rbMailImages('camp')
     }));
 
@@ -12656,7 +12755,13 @@ function sendCampaign() {
     });
   }
 
-  sendNextCamp();
+  // Register the campaign for open/click tracking, then start. If the backend
+  // does not answer, the campaign still goes out, untracked.
+  btn.textContent = 'Starting…';
+  rbBackendGet({ action: 'registerCampaign', cid: campId, subject: subject, total: total, user: CRM_USER || '', draftId: (RB_ACTIVE_DRAFT && RB_ACTIVE_DRAFT.id) || '' }, function(res) {
+    tracked = !!(res && res.ok && res.registered);
+    sendNextCamp();
+  });
 }
 
 function showCampStatus(msg, type) {

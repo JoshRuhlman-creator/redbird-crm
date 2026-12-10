@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Redbird Cannabis</title>
+<style>body{font-family:Helvetica,Arial,sans-serif;background:#f2f2f4;color:#555;text-align:center;padding:80px 16px;font-size:15px}a{color:#c8102e}</style>
+</head>
+<body>
+<p id="m">Taking you there…</p>
+<script>
+// Click-through for Redbird campaign emails: records the click, then forwards.
+// Only forwards to Redbird's own destinations; anything else goes to the home page.
+(function () {
+  var EXEC = 'https://script.google.com/macros/s/AKfycbyR-wEn91NXeuciv9q6AIFVWNnJynVzZJiKpoO7tDgPcQXTQtCRWszURRd0UJ0xXyzT_g/exec';
+  var HOSTS = ['cultiveramarket.com', 'redbird-cannabis.com', 'instagram.com', 'joshruhlman-creator.github.io'];
+  var HOME = 'https://redbird-cannabis.com/';
+  var p = new URLSearchParams(location.search);
+  function dec(s) {
+    try {
+      s = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+      while (s.length % 4) s += '=';
+      return decodeURIComponent(escape(atob(s)));
+    } catch (e) { return ''; }
+  }
+  var dest = dec(p.get('u')), ok = false;
+  try {
+    var u = new URL(dest), h = u.hostname.toLowerCase();
+    ok = u.protocol === 'https:' && !u.username && !u.password && HOSTS.some(function (d) { return h === d || h.slice(-(d.length + 1)) === '.' + d; });
+  } catch (e) { ok = false; }
+  if (!ok) { location.replace(HOME); return; }
+  var done = false;
+  function go() { if (done) return; done = true; location.replace(dest); }
+  try {
+    var q = ['c', 'r', 'a', 'u'].map(function (k) { return k + '=' + encodeURIComponent(p.get(k) || ''); }).join('&');
+    fetch(EXEC + '?action=k&' + q, { mode: 'no-cors', keepalive: true, credentials: 'omit' }).then(go, go);
+  } catch (e) {}
+  setTimeout(go, 600);
+  var m = document.getElementById('m');
+  if (m) { m.textContent = ''; var a = document.createElement('a'); a.href = dest; a.textContent = 'Continue to the page'; m.appendChild(a); }
+})();
+</script>
+<noscript><p><a href="https://redbird-cannabis.com/">Continue to Redbird Cannabis</a></p></noscript>
+</body>
+</html>
