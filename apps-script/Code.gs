@@ -1211,7 +1211,7 @@ var MARKET_DELIVERY_DAYS  = 7;
 var MARKET_THUMB_BASE     = 'https://joshruhlman-creator.github.io/redbird-crm/thumbs/';
 var MARKET_THUMB_FALLBACK = 'beta-buds';
 var MARKET_SOURCE         = 'market-weekly';
-var MARKET_MENU_URL       = 'https://wa.cultiveramarket.com/bm/market/redbird';
+var MARKET_MENU_URL       = 'https://wa.cultiveramarket.com/bm/market/redbird/menu';
 // Name on the sheets → name customers see. Looked up on the sheets by the old
 // name; shown in the email (and matched to art) by the new one.
 var MARKET_STRAIN_RENAMES = { 'Colonel Crunch': 'Blue Lobster' };
