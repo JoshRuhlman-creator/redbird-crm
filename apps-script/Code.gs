@@ -1216,6 +1216,29 @@ var MARKET_MENU_URL       = 'https://wa.cultiveramarket.com/bm/market/redbird/me
 // name; shown in the email (and matched to art) by the new one.
 var MARKET_STRAIN_RENAMES = { 'Colonel Crunch': 'Blue Lobster' };
 
+// The wording around the strain list. Edit the text here to change every
+// future weekly draft; the strain sections are filled in automatically.
+var MARKET_COPY_INTRO =
+  "Hi there,\n\n" +
+  "We've rebuilt Redbird's Cultivera Market menu so it's faster to find what you need, and we've added new strains you can order now.\n\n" +
+  "NEW MARKET LAYOUT\n" +
+  "- Shop by product line and size: Flower, Micro Buds, Joints, Infused and Vapes, in order, with every size on its own page.\n" +
+  "- New thumbnails: each strain shows its type (Indica / Sativa / Hybrid) and size at a glance.\n" +
+  "- Pre-order from the drying room: strains still drying are listed with their delivery date, so you can lock in flower before it sells out.";
+var MARKET_COPY_OUTRO =
+  "1G PREROLL PACKS\n" +
+  "Our full-gram prerolls now come in every pack size your shelf needs:\n" +
+  "- 1g single\n- 2pk (1g each)\n- 5pk (1g each)\n- 14pk (1g each)\n\n" +
+  ".5G PREROLL PACKS\n" +
+  "- 10pk (.5g each)\n- 28pk (.5g each)\n\n" +
+  "EVERY SIZE IN ONE PLACE\n" +
+  "- Flower: 3.5g, 7g, 28g\n" +
+  "- Micro Buds: 14g\n" +
+  "- Joints: 1g, 2pk, 5pk, 10pk, 14pk, 28pk\n" +
+  "- Infused: 1g hash preroll, 5pk hash prerolls\n" +
+  "- Vapes: 1g cured resin carts, 1g live resin carts, 1g disposables\n\n" +
+  "Thanks,\nJosh Ruhlman";
+
 function _mktKey(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
 function _mktSlug(s) {
   return String(s || '').trim().toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -1361,9 +1384,9 @@ function buildWeeklyMarketDraft() {
   if (!fresh.length) return { ok: true, newCount: 0, stillCount: still.length, skipped: 'No new drying harvests since the last market update.' };
 
   var first = fresh.slice().sort(function(a, b) { return a.delivery - b.delivery; })[0].delivery;
-  var body = 'Hi there,\n\nNew strains are on the Redbird menu. They are still in the drying room, so you can pre-order now and lock in flower before it sells out.\n\n'
-    + sections(fresh, 'NEW STRAINS · DELIVERING');
+  var body = MARKET_COPY_INTRO + '\n\n' + sections(fresh, 'NEW STRAINS · DELIVERING');
   if (still.length) body += '\n\n' + sections(still, 'STILL OPEN · DELIVERING');
+  body += '\n\n' + MARKET_COPY_OUTRO;
 
   var notes = 'Auto-built from Processing 2.0 (status ' + MARKET_STATUS + '). '
     + fresh.length + ' new, ' + still.length + ' still open. Totes: '
@@ -1376,7 +1399,7 @@ function buildWeeklyMarketDraft() {
     ok: true, newCount: fresh.length, stillCount: still.length, missingGenetics: missing, noArt: noArt,
     subject: 'New strains on the Redbird menu · delivering ' + _mktDayLabel(first),
     body: body, notes: notes,
-    buttons: [{ text: 'Shop the menu', url: MARKET_MENU_URL, color: '#C8102E' }]
+    buttons: [{ text: 'Shop the new menu', url: MARKET_MENU_URL, color: '#C8102E' }]
   };
 }
 
