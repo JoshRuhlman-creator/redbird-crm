@@ -66,7 +66,18 @@
   // Activity-log types that count as contact with the store (orders, order
   // edits and task bookkeeping don't).
   // Mass sends (Campaigns tab, Share Inventory blasts) aren't one-on-one contact.
+  // Exception: a campaign sent as a plain personal email (the meeting-request emails,
+  // for example) does count. New sends are logged as "Campaign email sent (personal)";
+  // older ones are recognised by subject from the Email Drafts tab (Style = plain).
   var MASS_SEND = /^\s*(campaign email sent|\[share inventory\]|sent inventory email)/i;
+  var PERSONAL_SEND = /^\s*campaign email sent \(personal\)/i;
+  function isMassSend(notes) {
+    var n = String(notes || '');
+    if (!MASS_SEND.test(n)) return false;
+    if (PERSONAL_SEND.test(n)) return false;
+    var m = n.match(/Subject:\s*([\s\S]+)$/);
+    return !(m && st.plainSubjects[m[1].replace(/\s+/g, ' ').trim().toLowerCase()]);
+  }
   var CONTACT_TYPES = { call: 'Call', email: 'Email', visit: 'Visit', meeting: 'Meeting', sample: 'Samples', maintenance: 'Maintenance' };
 
   var KINDS = [
@@ -80,7 +91,7 @@
   // UI state
   var ui = { kind: 'all', region: 'all', q: '', open: {} };
   // Loaded state
-  var st = { log: null, logAt: 0, logLoading: false, logError: '', regionsByLicense: {}, regionsLoaded: false, localLog: [] };
+  var st = { log: null, logAt: 0, logLoading: false, logError: '', regionsByLicense: {}, regionsLoaded: false, localLog: [], plainSubjects: {} };
 
   // ── helpers ──────────────────────────────────────────────────────────
   function esc(s) {
@@ -173,7 +184,15 @@
       });
       st.regionsByLicense = map;
     }).catch(function () { /* tab is optional */ }).then(function () { st.regionsLoaded = true; });
-    Promise.all([pLog, pReg]).then(function () { st.logLoading = false; render(); });
+    var pPlain = fetchTab('Email Drafts').then(function (rows) {
+      var map = {};
+      rows.forEach(function (r) {
+        var subj = String(r['Subject'] || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (subj && String(r['Style'] || '').trim().toLowerCase() === 'plain' && String(r['Status'] || '').trim().toLowerCase() === 'sent') map[subj] = true;
+      });
+      st.plainSubjects = map;
+    }).catch(function () { /* tab is optional */ });
+    Promise.all([pLog, pReg, pPlain]).then(function () { st.logLoading = false; render(); });
   }
 
   // ── build the queue ──────────────────────────────────────────────────
@@ -248,7 +267,7 @@
       var k = acct + '|' + e.type;
       if (!lastLog[k] || e.d > lastLog[k].d) lastLog[k] = e;
       if (e.type === 'email' && /^email received from/i.test(e.notes || '') && (!lastReply[acct] || e.d > lastReply[acct].d)) lastReply[acct] = e;
-      if (CONTACT_TYPES[e.type] && !MASS_SEND.test(e.notes || '') && (!lastContact[acct] || e.d > lastContact[acct].d)) lastContact[acct] = e;
+      if (CONTACT_TYPES[e.type] && !isMassSend(e.notes) && (!lastContact[acct] || e.d > lastContact[acct].d)) lastContact[acct] = e;
     });
     function lastOf(name, type) { return lastLog[String(name).toLowerCase() + '|' + type] || null; }
     // Open bounces for a store: bounced, not marked fixed since, and the address is

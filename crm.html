@@ -12800,7 +12800,8 @@ function sendCampaign() {
     .then(function(data) {
       if (data.id) {
         sent++;
-        var note = 'Campaign email sent - Subject: ' + subject;
+        // Plain personal sends are marked so the Work Queue counts them as contact with the store.
+        var note = 'Campaign email sent' + (rbCampPlainOn() ? ' (personal)' : '') + ' - Subject: ' + subject;
         var localKey = 'acct_log_pending_'+r.account.replace(/[^a-z0-9]/gi,'_');
         var pending = JSON.parse(localStorage.getItem(localKey)||'[]');
         pending.unshift({ type:'email', notes:note, user:CRM_USER, date:new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'}) });
