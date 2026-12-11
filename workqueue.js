@@ -12,6 +12,9 @@
 //                      and the store's sample protocol
 //   Call             = reorder overdue, lapsed 60+ days, sales down 30%+,
 //                      or a sample sent 14+ days ago with no order since
+//   Bad email        = an email to a contact at the store bounced. Shows for any
+//                      store (active or not) until that address is changed or
+//                      removed on the contact, or someone marks it fixed.
 //   Everyone (fulfillment + outside sales) works one shared queue.
 //
 // Data, all read-only except the log write:
@@ -67,6 +70,7 @@
   var CONTACT_TYPES = { call: 'Call', email: 'Email', visit: 'Visit', meeting: 'Meeting', sample: 'Samples', maintenance: 'Maintenance' };
 
   var KINDS = [
+    { id: 'bounce',      label: 'Bad email',   logType: 'bounce-fixed' },
     { id: 'call',        label: 'Call',        logType: 'call' },
     { id: 'visit',       label: 'Store visit', logType: 'visit' },
     { id: 'sample',      label: 'Samples',     logType: 'sample' },
@@ -129,6 +133,18 @@
     var c = String(acct.county || '').trim();
     return COUNTY_REGION[c] || UNASSIGNED;
   }
+
+  // Bounces are Activity_Log rows of type "bounce" whose notes read
+  // "Email bounced: someone@store.com — reason …". "bounce-fixed" rows clear them.
+  function bounceAddrs(notes) {
+    return (String(notes || '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || []);
+  }
+  (function addStyle() {
+    if (document.getElementById('wqBounceStyle')) return;
+    var s = document.createElement('style'); s.id = 'wqBounceStyle';
+    s.textContent = '.wq-bounce .wq-tag{background:var(--amber-bg);color:var(--amber);border:1px solid var(--amber-border);}';
+    (document.head || document.documentElement).appendChild(s);
+  })();
 
   // ── loading ──────────────────────────────────────────────────────────
   function loadLog(force) {
@@ -213,7 +229,19 @@
     var lastContact = {}; // most recent touch of any kind (call, email, visit, …)
     var lastLog = {};
     var lastReply = {};   // most recent email received from the store (inbox logger)
+    var bounces = {};     // account (lowercase) -> { name, addrs: { email: { b: bounce entry, f: fixed entry } } }
     (st.log || []).concat(st.localLog).forEach(function (e) {
+      if (e.type === 'bounce' || e.type === 'bounce-fixed') {
+        var ba = bounces[String(e.account).toLowerCase()] || (bounces[String(e.account).toLowerCase()] = { name: e.account, addrs: {} });
+        // A bounce row names one address (the first in its notes); a fixed row can name several.
+        var list = bounceAddrs(e.notes); if (e.type === 'bounce') list = list.slice(0, 1);
+        list.forEach(function (addr) {
+          var rec = ba.addrs[addr] || (ba.addrs[addr] = { b: null, f: null });
+          var slot = e.type === 'bounce' ? 'b' : 'f';
+          if (!rec[slot] || e.d > rec[slot].d) rec[slot] = e;
+        });
+        return;
+      }
       // Store names compared without case: entries can come from the account page,
       // the queue, or the inbox logger, which may spell capitals differently.
       var acct = String(e.account).toLowerCase();
@@ -223,8 +251,26 @@
       if (CONTACT_TYPES[e.type] && !MASS_SEND.test(e.notes || '') && (!lastContact[acct] || e.d > lastContact[acct].d)) lastContact[acct] = e;
     });
     function lastOf(name, type) { return lastLog[String(name).toLowerCase() + '|' + type] || null; }
+    // Open bounces for a store: bounced, not marked fixed since, and the address is
+    // still on one of the store's contacts (unknown while contacts are loading = still shown).
+    function bounceItem(name) {
+      var ba = bounces[String(name).toLowerCase()]; if (!ba) return null;
+      var cs = contactsFor(name), onFile = null;
+      if (cs !== null) { onFile = {}; cs.forEach(function (c) { bounceAddrs(c.email).forEach(function (a) { onFile[a] = true; }); }); }
+      var open = [], reasons = [];
+      Object.keys(ba.addrs).sort().forEach(function (addr) {
+        var rec = ba.addrs[addr];
+        if (!rec.b) return;
+        if (rec.f && rec.f.d >= rec.b.d) return;
+        if (onFile && !onFile[addr]) return;
+        open.push(addr);
+        var why = String(rec.b.notes || '').replace(/^\s*email bounced:\s*/i, '').replace(/\s+/g, ' ').trim();
+        reasons.push(why + ' (' + fmtDate(rec.b.d) + ')');
+      });
+      return open.length ? { kind: 'bounce', reasons: reasons, addrs: open, overdue: 9999 } : null;
+    }
 
-    var rows = [];
+    var rows = [], queued = {};
     Object.keys(facts).forEach(function (name) {
       var f = facts[name], a = A[name];
       if (!f.paidDates.length) return;
@@ -305,11 +351,27 @@
         items.push({ kind: 'maintenance', reasons: [lm ? 'Last check ' + fmtDate(lm.d) + ' (' + mAge + 'd ago)' : 'Never done'], overdue: mAge == null ? 9999 : mAge - CFG.maintEveryDays, lastNotes: lm ? lm.notes : '' });
       }
 
+      var bi = bounceItem(name);
+      if (bi) items.unshift(bi);
+      queued[String(name).toLowerCase()] = true;
       if (!items.length) return;
       rows.push({
         name: name, city: a.city || '', county: a.county || '', license: a.license || '',
         region: regionFor(a), rev12: f.rev12, lastOrder: lastDelivered || last, nextDelivery: nextDelivery, daysSinceOrder: dsl, items: items,
         lastContact: lastContact[String(name).toLowerCase()] || null
+      });
+    });
+    // Bad emails at stores that aren't active customers (or have no orders at all).
+    var byLower = {}; Object.keys(A).forEach(function (n) { byLower[n.toLowerCase()] = n; });
+    Object.keys(bounces).forEach(function (k) {
+      if (queued[k]) return;
+      var name = byLower[k] || bounces[k].name, a = A[name] || {}, f = facts[name];
+      var bi = bounceItem(name); if (!bi) return;
+      var paid = f ? f.paidDates.slice().sort(function (x, y) { return x - y; }) : [];
+      rows.push({
+        name: name, city: a.city || '', county: a.county || '', license: a.license || '',
+        region: regionFor(a), rev12: f ? f.rev12 : 0, lastOrder: paid.length ? paid[paid.length - 1] : null, nextDelivery: null,
+        daysSinceOrder: null, items: [bi], lastContact: lastContact[k] || null
       });
     });
     return { rows: rows, selling: selling };
@@ -433,7 +495,7 @@
     var items = r.items.filter(function (it) { return ui.kind === 'all' || it.kind === ui.kind; });
     var h = '<div class="wq-row">';
     h += '<div class="wq-store"><a onclick="WorkQueue.openAccount(\'' + jsq(r.name) + '\')">' + esc(r.name) + '</a>'
-      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · last delivery ' + fmtDate(r.lastOrder) + ' (' + Math.max(0, daysSince(r.lastOrder)) + 'd)'
+      + '<div class="wq-meta">' + money(r.rev12) + ' last 12 mo · ' + (r.lastOrder ? 'last delivery ' + fmtDate(r.lastOrder) + ' (' + Math.max(0, daysSince(r.lastOrder)) + 'd)' : 'no paid orders on file')
       + (r.nextDelivery ? ' · next delivery ' + fmtDate(r.nextDelivery) : '') + '</div>'
       + lastContactLine(r.lastContact)
       + contactsLine(r.name)
@@ -445,7 +507,7 @@
       var k = KINDS.filter(function (x) { return x.id === it.kind; })[0];
       h += '<div class="wq-item wq-' + it.kind + '"><span class="wq-tag">' + esc(k.label) + '</span>'
         + '<span class="wq-why">' + it.reasons.map(esc).join('<br>') + '</span>'
-        + '<button class="wq-done" onclick="WorkQueue.done(\'' + jsq(r.name) + '\',\'' + it.kind + '\')">Log ' + esc(k.label.toLowerCase()) + '</button></div>';
+        + '<button class="wq-done" onclick="WorkQueue.done(\'' + jsq(r.name) + '\',\'' + it.kind + '\')">' + (it.kind === 'bounce' ? 'Mark fixed' : 'Log ' + esc(k.label.toLowerCase())) + '</button></div>';
     });
     h += '</div></div>';
     return h;
@@ -457,8 +519,22 @@
     var b = build();
     var row = b.rows.filter(function (r) { return r.name === name; })[0];
     var item = row ? row.items.filter(function (it) { return it.kind === kind; })[0] : null;
-    var h = '<div class="wq-modal-card"><div class="wq-modal-title">Log ' + esc(k.label.toLowerCase()) + ' — ' + esc(name) + '</div>';
-    if (kind === 'maintenance') {
+    var h = '<div class="wq-modal-card"><div class="wq-modal-title">' + (kind === 'bounce' ? 'Bad email fixed' : 'Log ' + esc(k.label.toLowerCase())) + ' — ' + esc(name) + '</div>';
+    if (kind === 'bounce') {
+      var bad = item ? item.addrs : [];
+      var bcs = ((typeof getContactsForAccount === 'function') ? getContactsForAccount(name) : []).filter(function (c) {
+        return bounceAddrs(c.email).some(function (a) { return bad.indexOf(a) >= 0; });
+      });
+      h += '<div class="wq-label">Bounced</div><ul class="wq-contacts">' + (item ? item.reasons : []).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul>';
+      h += '<div class="wq-label">Contacts using these addresses</div>';
+      h += bcs.length
+        ? '<ul class="wq-contacts">' + bcs.map(function (c) {
+            return '<li><a onclick="WorkQueue.closeModal();WorkQueue.editContact(\'' + jsq(c.contactId) + '\')">' + esc(contactName(c)) + '</a> · ' + esc(c.email || '') + '</li>';
+          }).join('') + '</ul>'
+        : '<div class="wq-note">No contact on file with these addresses.</div>';
+      h += '<div class="wq-note" style="padding:8px 0">Changing or removing the address on the contact clears this on its own. Use Mark fixed when the address is right and should stay (a full mailbox, for example).</div>';
+      h += '<div class="wq-label">Notes</div>';
+    } else if (kind === 'maintenance') {
       var contacts = (typeof getContactsForAccount === 'function') ? getContactsForAccount(name) : [];
       h += '<div class="wq-label">Store roles on file</div>';
       h += contacts.length
@@ -505,13 +581,18 @@
       parts.push('Store visit');
     } else if (kind === 'call') {
       parts.push('Call');
+    } else if (kind === 'bounce') {
+      var bRow = build().rows.filter(function (r) { return r.name === name; })[0];
+      var bItem = bRow ? bRow.items.filter(function (it) { return it.kind === 'bounce'; })[0] : null;
+      parts.push('Bad email fixed: ' + (bItem ? bItem.addrs.join(', ') : ''));
     }
+    var logType = kind === 'bounce' ? 'bounce-fixed' : kind;
     if (notes.trim()) parts.push(notes.trim());
     var text = parts.join('\n');
     var user = (typeof CRM_USER !== 'undefined' && CRM_USER) ? CRM_USER : 'Unknown';
 
     // Optimistic: clear it from the queue right away
-    st.localLog.push({ account: name, type: kind, notes: text, user: user, d: new Date() });
+    st.localLog.push({ account: name, type: logType, notes: text, user: user, d: new Date() });
     closeModal(); render();
 
     if (typeof ACTIVITY_LOG_URL === 'undefined' || !ACTIVITY_LOG_URL) return;
@@ -527,7 +608,7 @@
     s.id = cb;
     s.src = ACTIVITY_LOG_URL + '?action=log'
       + '&account=' + encodeURIComponent(name)
-      + '&type=' + encodeURIComponent(kind)
+      + '&type=' + encodeURIComponent(logType)
       + '&notes=' + encodeURIComponent(text)
       + '&user=' + encodeURIComponent(user)
       + '&callback=' + cb;
