@@ -12488,7 +12488,8 @@ function rbTrackable(url) {
 }
 // Adds the open image and routes trackable links through go.html.
 function rbTrackHtml(html, cid, recip) {
-  var q = 'c=' + encodeURIComponent(cid) + '&amp;r=' + rbB64u(String(recip.email || '').toLowerCase()) + '&amp;a=' + rbB64u(recip.account || '');
+  // The campaign goes in "cid": Apps Script web apps reject any URL with a parameter named "c" or "sid".
+  var q = 'cid=' + encodeURIComponent(cid) + '&amp;r=' + rbB64u(String(recip.email || '').toLowerCase()) + '&amp;a=' + rbB64u(recip.account || '');
   html = String(html).replace(/href="(https:\/\/[^"]+)"/g, function(m, u) {
     var raw = u.replace(/&amp;/g, '&');
     if (!rbTrackable(raw)) return m;

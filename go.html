@@ -34,7 +34,9 @@
   var done = false;
   function go() { if (done) return; done = true; location.replace(dest); }
   try {
-    var q = ['c', 'r', 'a', 'u'].map(function (k) { return k + '=' + encodeURIComponent(p.get(k) || ''); }).join('&');
+    // "cid" is the campaign. Older emails carry it as "c", which Apps Script refuses, so it is renamed here.
+    var q = 'cid=' + encodeURIComponent(p.get('cid') || p.get('c') || '') + '&' +
+      ['r', 'a', 'u'].map(function (k) { return k + '=' + encodeURIComponent(p.get(k) || ''); }).join('&');
     fetch(EXEC + '?action=k&' + q, { mode: 'no-cors', keepalive: true, credentials: 'omit' }).then(go, go);
   } catch (e) {}
   setTimeout(go, 600);

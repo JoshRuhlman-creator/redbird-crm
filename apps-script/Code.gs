@@ -1448,7 +1448,7 @@ function TEST_previewWeeklyMarketDraft() {
 // ══════════════════════════════════════════════════════════════════════════════
 // EMAIL TRACKING — opens and clicks for campaigns sent from the CRM.
 //
-// Opens:  each campaign email carries a 1px image that calls ?action=o
+// Opens:  each campaign email carries a 1px image that calls ?action=o&cid=…
 // Clicks: links go through go.html (GitHub Pages), which calls ?action=k and
 //         then forwards the reader to the real page.
 // Events land on the "EmailTracking" tab; one row per campaign on "Email Campaigns".
@@ -1527,7 +1527,7 @@ function finishEmailCampaign(p) {
 // One open or click. Quietly ignores anything that is not from a registered campaign.
 function logEmailEvent(event, p) {
   try {
-    var cid = String(p.c || '');
+    var cid = String(p.cid || '');   // never "c": Apps Script rejects URLs that use the parameter names c or sid
     if (!_trkKnownCampaign(cid)) return false;
     var email = _trkDecode(p.r).trim().toLowerCase();
     if (!/^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}$/.test(email)) return false;
