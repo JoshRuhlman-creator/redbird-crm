@@ -2330,6 +2330,9 @@ select option { background: var(--surface-2); }
               <div style="margin-bottom:12px">
                 <div class="camp-field-label">Subject</div>
                 <input type="text" id="campSubject" class="camp-search-input" placeholder="Email subject line…" style="margin-bottom:0">
+                <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--text-faint);cursor:pointer" title="On: the email goes out as plain text, the way a message typed in your own Gmail looks. No Redbird logo, headline, panels, buttons or footer. Off: the designed Redbird layout.">
+                  <input type="checkbox" id="campPlainEmail"> Send as a plain personal email (no Redbird design or buttons)
+                </label>
               </div>
 
               <!-- Body -->
@@ -11762,7 +11765,31 @@ function rbMailCard(o) {
 }
 
 // Full email document around a card, for sending or a pop-up preview.
+// A plain personal email: the typed text as-is, in the mail app's own font,
+// the way a message written in Gmail looks. Links become clickable and photos
+// sit where their {imageN} tags are; nothing else is added.
+var RB_PLAIN_MARK = '<!--rbplain-->';
+function rbPlainFragment(text, images, forSend) {
+  images = images || [];
+  var used = {}, out = [];
+  String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(line) {
+    var im = /^\s*\{image\s*(\d+)\}\s*$/i.exec(line);
+    if (im) {
+      var hit = images.filter(function(g) { return String(g.id) === im[1]; })[0];
+      if (hit) { used[hit.id] = true; out.push(rbMailImgTag(hit, forSend)); }
+      return;
+    }
+    line = line.replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/i, '');
+    out.push(line.trim() ? '<div>' + rbMailInline(line) + '</div>' : '<div><br></div>');
+  });
+  images.forEach(function(g) { if (!used[g.id]) out.push(rbMailImgTag(g, forSend)); });
+  return RB_PLAIN_MARK + '<div dir="ltr">' + out.join('') + '</div>';
+}
+
 function rbEmailDoc(fragment, preheader) {
+  if (String(fragment).indexOf(RB_PLAIN_MARK) === 0) {
+    return '<html><head><meta charset="utf-8"></head><body>' + String(fragment).slice(RB_PLAIN_MARK.length) + '</body></html>';
+  }
   return '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only">'
     + '<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">'
     + '<style>a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important;font-size:inherit!important;font-family:inherit!important;font-weight:inherit!important;line-height:inherit!important}'
@@ -12243,6 +12270,7 @@ function reviewEmailDraft(id) {
     document.getElementById('campSubject').value = d.subject || '';
     bodyEl.value = d.body || '';
     rbSetCampButtons(d.buttons);
+    rbSetCampPlain(String(d.style || '').toLowerCase() === 'plain');
     rbMailClearImages('camp');
     CAMP_RECIPIENTS = recips;
     renderCampAccountList();
@@ -12289,6 +12317,7 @@ function rbClearActiveDraft() {
 // Leave the draft in the hopper untouched and empty the composer.
 function rbStopReviewingDraft() {
   rbClearActiveDraft();
+  rbSetCampPlain(false);
   document.getElementById('campSubject').value = '';
   document.getElementById('campBody').value = '';
   rbSetCampButtons(null);
@@ -12301,6 +12330,18 @@ function rbStopReviewingDraft() {
 }
 
 // What is in the composer right now, as a draft record.
+// The "plain personal email" checkbox in the composer. Off: the designed
+// Redbird layout. On: the email goes out as plain text the way a message typed
+// in Gmail would, with no logo, headline, panels, buttons or footer.
+function rbCampPlainOn() {
+  var el = document.getElementById('campPlainEmail');
+  return !!(el && el.checked);
+}
+function rbSetCampPlain(on) {
+  var el = document.getElementById('campPlainEmail');
+  if (el) el.checked = !!on;
+}
+
 function rbComposerDraft() {
   var all = rbAllContactRecipients();
   var mine = {};
@@ -12311,6 +12352,7 @@ function rbComposerDraft() {
     subject: (document.getElementById('campSubject').value || '').trim(),
     body: document.getElementById('campBody').value || '',
     buttons: getCampButtons(),
+    style: rbCampPlainOn() ? 'plain' : '',
     audience: isEveryone ? 'all-contacts' : 'custom',
     recipients: isEveryone ? [] : CAMP_RECIPIENTS.map(function(r) { return { name: r.name, email: r.email, account: r.account }; })
   };
@@ -12550,6 +12592,8 @@ function campButtonsFor(portalUrl, customButtons) {
 //                  copies sent inside the email); false for an on-screen preview
 function buildEmailHtml(bodyText, portalUrl, customButtons, opts) {
   opts = opts || {};
+  // "Plain personal email" ticked: no design at all, just the typed message.
+  if (rbCampPlainOn()) return rbPlainFragment(bodyText, opts.images || rbMailImages('camp'), !!opts.forSend);
   return rbMailCard({
     headline: opts.headline || '',
     bodyHtml: rbMailBody(bodyText, opts.images || rbMailImages('camp'), !!opts.forSend),
@@ -12605,7 +12649,7 @@ function sendTestEmail() {
   var htmlBody = buildEmailHtml(personalized, portalUrl, testButtons, { headline: subject, forSend: true });
   var encoded = rbMailRaw(rbBuildMime({
     to: testEmail, subject: '[TEST] ' + subject,
-    html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, testButtons),
+    html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, rbCampPlainOn() ? [] : testButtons),
     inline: rbMailImages('camp')
   }));
 
@@ -12702,7 +12746,7 @@ function sendCampaign() {
     var htmlBody = buildEmailHtml(personalized, portalUrl, recipButtons, { headline: subject, forSend: true });
     var encoded = rbMailRaw(rbBuildMime({
       to: r.email, subject: subject,
-      html: tracked ? rbTrackHtml(rbEmailDoc(htmlBody), campId, r) : rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, recipButtons),
+      html: tracked ? rbTrackHtml(rbEmailDoc(htmlBody), campId, r) : rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, rbCampPlainOn() ? [] : recipButtons),
       inline: rbMailImages('camp')
     }));
 

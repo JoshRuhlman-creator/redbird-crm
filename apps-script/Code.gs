@@ -1007,14 +1007,15 @@ function doGet(e) {
 const EMAIL_DRAFTS_TAB = 'Email Drafts';
 const EMAIL_DRAFT_HEADERS = [
   'Draft ID', 'Created At', 'Source', 'Status', 'Subject', 'Body', 'Buttons JSON',
-  'Audience', 'Recipients JSON', 'Notes', 'Updated At', 'Reviewed By', 'Sent At', 'Sent Count', 'Failed Count'
+  'Audience', 'Recipients JSON', 'Notes', 'Updated At', 'Reviewed By', 'Sent At', 'Sent Count', 'Failed Count',
+  'Style'      // blank = the designed Redbird layout; "plain" = a plain personal email (no logo, headline, buttons or footer)
 ];
 // Sheet header → field name used by the CRM
 const EMAIL_DRAFT_FIELDS = {
   'draft id': 'id', 'created at': 'createdAt', 'source': 'source', 'status': 'status', 'subject': 'subject',
   'body': 'body', 'buttons json': 'buttons', 'audience': 'audience', 'recipients json': 'recipients',
   'notes': 'notes', 'updated at': 'updatedAt', 'reviewed by': 'reviewedBy', 'sent at': 'sentAt',
-  'sent count': 'sentCount', 'failed count': 'failedCount'
+  'sent count': 'sentCount', 'failed count': 'failedCount', 'style': 'style'
 };
 
 function getEmailDraftsSheet() {
@@ -1120,7 +1121,8 @@ function addEmailDraft(d) {
     buttons: d.buttons && d.buttons.length ? JSON.stringify(d.buttons) : '',
     audience: d.audience || 'all-contacts',
     recipients: d.recipients && d.recipients.length ? JSON.stringify(d.recipients) : '',
-    notes: d.notes || ''
+    notes: d.notes || '',
+    style: d.style || ''
   };
   Object.keys(values).forEach(function(f) { if (cols[f] !== undefined) row[cols[f]] = values[f]; });
   sheet.appendRow(row);
@@ -1130,7 +1132,7 @@ function addEmailDraft(d) {
 // Create a draft (no id) or save edits to one that is still pending.
 function saveEmailDraft(d, user) {
   d = d || {};
-  if (!String(d.subject || '').trim() && !String(d.body || '').trim()) return { ok: false, error: 'A draft needs a subject or a body.' };
+  if (!d.id && !String(d.subject || '').trim() && !String(d.body || '').trim()) return { ok: false, error: 'A draft needs a subject or a body.' };
   if (!d.id) return { ok: true, id: addEmailDraft(d), created: true };
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -1146,6 +1148,7 @@ function saveEmailDraft(d, user) {
     if (d.audience !== undefined)   values.audience = d.audience;
     if (d.recipients !== undefined) values.recipients = d.recipients && d.recipients.length ? JSON.stringify(d.recipients) : '';
     if (d.notes !== undefined)      values.notes = d.notes;
+    if (d.style !== undefined)      values.style = d.style;
     Object.keys(values).forEach(function(f) { if (cols[f] !== undefined) sheet.getRange(hit._row, cols[f] + 1).setValue(values[f]); });
     return { ok: true, id: hit.id, created: false };
   } finally { lock.releaseLock(); }
