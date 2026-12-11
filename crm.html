@@ -2331,7 +2331,7 @@ select option { background: var(--surface-2); }
                 <div class="camp-field-label">Subject</div>
                 <input type="text" id="campSubject" class="camp-search-input" placeholder="Email subject line…" style="margin-bottom:0">
                 <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--text-faint);cursor:pointer" title="On: the email goes out as plain text, the way a message typed in your own Gmail looks. No Redbird logo, headline, panels, buttons or footer. Off: the designed Redbird layout.">
-                  <input type="checkbox" id="campPlainEmail"> Send as a plain personal email (no Redbird design or buttons)
+                  <input type="checkbox" id="campPlainEmail"> Send as a plain personal email (no Redbird design or buttons). Type {signature} on its own line for your email signature.
                 </label>
               </div>
 
@@ -11689,7 +11689,7 @@ function rbMailBody(text, images, forSend) {
   }
   String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(raw) {
     var line = raw.trim();
-    if (!line) { flushList(); flushPara(); afterLabel = false; return; }
+    if (!line || /^\{signature\}$/i.test(line)) { flushList(); flushPara(); afterLabel = false; return; }
     var im = /^\{image\s*(\d+)\}$/i.exec(line);
     if (im) {
       flushList(); flushPara();
@@ -11769,6 +11769,39 @@ function rbMailCard(o) {
 // the way a message written in Gmail looks. Links become clickable and photos
 // sit where their {imageN} tags are; nothing else is added.
 var RB_PLAIN_MARK = '<!--rbplain-->';
+
+// The sender's own email signature, for plain personal emails. Put {signature}
+// on its own line in the message where it should go. Copied from the Gmail
+// signature of each person listed; anyone not listed gets no signature block
+// and signs off in their own typed words.
+var RB_SIGNATURES = {
+  'josh ruhlman': {
+    lines: ['Regards,', '', 'Josh Ruhlman', 'COO', '{logo}', 'Cell: (509)999-5234'],
+    links: [['www.redbird-cannabis.com', 'https://www.redbird-cannabis.com/'], ['www.trueaerogrow.com', 'https://www.trueaerogrow.com/']]
+  }
+};
+function rbUserSignature() {
+  var who = String(typeof CRM_USER === 'string' ? CRM_USER : '').toLowerCase();
+  var key = Object.keys(RB_SIGNATURES).filter(function(k) { return who.indexOf(k) === 0; })[0];
+  return key ? RB_SIGNATURES[key] : null;
+}
+function rbSignatureHtml() {
+  var s = rbUserSignature();
+  if (!s) return '';
+  var h = s.lines.map(function(l) {
+    if (l === '{logo}') return '<div><img src="' + RB_MAIL_WORDMARK + '" width="96" alt="Redbird" style="display:block;border:0;width:96px;height:auto;margin:4px 0"></div>';
+    return l ? '<div>' + rbAttr(l) + '</div>' : '<div><br></div>';
+  }).join('');
+  // single-quoted href on purpose: click tracking only rewrites double-quoted links,
+  // so signature links stay the plain addresses they show
+  h += s.links.map(function(k) { return "<div><a href='" + rbAttr(k[1]) + "'>" + rbAttr(k[0]) + '</a></div>'; }).join('');
+  return '<div style="color:#888888">' + h + '</div>';
+}
+function rbSignatureText() {
+  var s = rbUserSignature();
+  if (!s) return '';
+  return s.lines.filter(function(l) { return l !== '{logo}'; }).concat(s.links.map(function(k) { return k[0]; })).join('\n');
+}
 function rbPlainFragment(text, images, forSend) {
   images = images || [];
   var used = {}, out = [];
@@ -11779,6 +11812,7 @@ function rbPlainFragment(text, images, forSend) {
       if (hit) { used[hit.id] = true; out.push(rbMailImgTag(hit, forSend)); }
       return;
     }
+    if (/^\s*\{signature\}\s*$/i.test(line)) { out.push(rbSignatureHtml()); return; }
     line = line.replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/i, '');
     out.push(line.trim() ? '<div>' + rbMailInline(line) + '</div>' : '<div><br></div>');
   });
@@ -11800,10 +11834,10 @@ function rbEmailDoc(fragment, preheader) {
 }
 
 // Plain-text version of a typed body (for mail apps that don't show HTML).
-function rbMailPlainText(bodyText, buttons) {
-  var t = String(bodyText || '').replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/gim, '').replace(/^[ \t]*\{image\s*\d+\}[ \t]*\n?/gim, '').replace(/\{image\s*\d+\}/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+function rbMailPlainText(bodyText, buttons, personal) {
+  var t = String(bodyText || '').replace(/^[ \t]*\{signature\}[ \t]*$/gim, personal ? rbSignatureText() : '').replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/gim, '').replace(/^[ \t]*\{image\s*\d+\}[ \t]*\n?/gim, '').replace(/\{image\s*\d+\}/gi, '').replace(/\n{3,}/g, '\n\n').trim();
   (buttons || []).forEach(function(b) { if (b && b.text && b.url) t += '\n\n' + b.text + ': ' + b.url; });
-  return t + '\n\nRedbird Cannabis\nredbird-cannabis.com';
+  return personal ? t : t + '\n\nRedbird Cannabis\nredbird-cannabis.com';
 }
 
 // The outgoing message.
@@ -12649,7 +12683,7 @@ function sendTestEmail() {
   var htmlBody = buildEmailHtml(personalized, portalUrl, testButtons, { headline: subject, forSend: true });
   var encoded = rbMailRaw(rbBuildMime({
     to: testEmail, subject: '[TEST] ' + subject,
-    html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, rbCampPlainOn() ? [] : testButtons),
+    html: rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, rbCampPlainOn() ? [] : testButtons, rbCampPlainOn()),
     inline: rbMailImages('camp')
   }));
 
@@ -12746,7 +12780,7 @@ function sendCampaign() {
     var htmlBody = buildEmailHtml(personalized, portalUrl, recipButtons, { headline: subject, forSend: true });
     var encoded = rbMailRaw(rbBuildMime({
       to: r.email, subject: subject,
-      html: tracked ? rbTrackHtml(rbEmailDoc(htmlBody), campId, r) : rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, rbCampPlainOn() ? [] : recipButtons),
+      html: tracked ? rbTrackHtml(rbEmailDoc(htmlBody), campId, r) : rbEmailDoc(htmlBody), text: rbMailPlainText(personalized, rbCampPlainOn() ? [] : recipButtons, rbCampPlainOn()),
       inline: rbMailImages('camp')
     }));
 
