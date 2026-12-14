@@ -12119,16 +12119,16 @@ function rbShowMarketPicker() {
       + ' <span style="color:#888;font-size:11px">week of ' + rbMarketEsc(h.weekOf) + ' · ' + rbMarketEsc(h.totes || '?') + ' totes · ' + rbMarketEsc(h.status)
       + (h.drying ? ' · delivers ' + rbMarketEsc(h.delivery) : '') + '</span>'
       + (h.announced ? ' <span style="font-size:10px;background:#f1f1f1;color:#666;border-radius:3px;padding:1px 5px">already announced</span>' : (h.drying ? ' <span style="font-size:10px;background:#e7f6ec;color:#1a7f37;border-radius:3px;padding:1px 5px">new</span>' : ''))
-      + '</span><span style="font-size:12px;color:#555;white-space:nowrap">' + (h.potency ? rbMarketEsc(Number(h.potency).toFixed(1)) + '%' : '<span style="color:#bbb">no test</span>') + '</span></label>';
+      + '</span><span style="font-size:12px;color:#555;white-space:nowrap">' + (h.potency ? '<span title="' + rbMarketEsc((h.potencySource || '') + (h.potencyDate ? ' · ' + h.potencyDate : '')) + '">' + rbMarketEsc(Number(h.potency).toFixed(1)) + '%' + (h.potencyUnit === 'THCA' ? ' THCA' : '') + '</span>' : '<span style="color:#bbb">no test</span>') + '</span></label>';
   }
   var h = '<div style="background:#fff;border-radius:10px;padding:20px;width:min(640px,94vw);max-height:88vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25);font-family:inherit">'
     + '<div style="font-weight:600;font-size:15px">Build market update</div>'
-    + '<div style="font-size:12px;color:#777;margin:4px 0 12px">Tick the harvests to put in the email. The number on the right is the strain\'s latest flower lab result in Cultivera.</div>'
+    + '<div style="font-size:12px;color:#777;margin:4px 0 12px">Tick the harvests to put in the email. The number on the right is the strain\'s latest lab result (COA). Hover it for the report and date.</div>'
     + '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#666;margin-top:6px">Drying now (pre-order)</div>'
     + (drying.length ? drying.map(function(x) { return row(x, anyNew ? !x.announced : true); }).join('') : '<div style="font-size:12px;color:#999;padding:8px 4px">Nothing is drying right now.</div>')
     + '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#666;margin-top:16px">Past drying (listed as "Available now" if ticked)</div>'
     + (other.length ? other.map(function(x) { return row(x, false); }).join('') : '<div style="font-size:12px;color:#999;padding:8px 4px">None.</div>')
-    + '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:16px;cursor:pointer"><input type="checkbox" id="rbMktPotency" checked> Show potency on each strain ("Last tested 28.7%")</label>'
+    + '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:16px;cursor:pointer"><input type="checkbox" id="rbMktPotency" checked> Show potency on each strain ("Last tested 27.5% THCA")</label>'
     + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">'
     + '<span id="rbMktCount" style="font-size:12px;color:#777"></span>'
     + '<span><button class="camp-tpl-btn" onclick="rbCloseMarketPicker()">Cancel</button> '

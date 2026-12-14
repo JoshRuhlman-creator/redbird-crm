@@ -1217,8 +1217,12 @@ function TEST_addEmailDraft() {
 // Picking by hand: the CRM button first asks for marketCandidates (every harvest
 // that is not Closed), the user ticks the ones to include, and the draft is built
 // from exactly those. Harvests past drying go under "AVAILABLE NOW".
-// Potency:       the newest tested flower lot of that strain on the CRM Master
-//                "Inventory" tab (Cultivera's QA Total), shown as "Last tested 28.7%".
+// Potency:       the strain's newest lab report (COA) in the QA Results Drive
+//                folder, shown as "Last tested 27.5% THCA". The COA automation
+//                names each flower report "date - strain - lab ID" and writes the
+//                result into the file's description ("lot|thca=27.47|total=?"),
+//                so no PDF is opened. Strains with no COA fall back to Cultivera's QA
+//                Total on the CRM Master "Inventory" tab.
 //
 // Run installWeeklyMarketDraftTrigger() once to schedule it (Mondays, 7am).
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1232,6 +1236,10 @@ var MARKET_THUMB_BASE     = 'https://joshruhlman-creator.github.io/redbird-crm/t
 var MARKET_THUMB_FALLBACK = 'beta-buds';
 var MARKET_SOURCE         = 'market-weekly';
 var MARKET_MENU_URL       = 'https://wa.cultiveramarket.com/bm/market/redbird/menu';
+var MARKET_QA_FOLDER_ID   = '12HRgsxME0tWuBEM9rXv4Wy3s4WlLsyXM';   // Drive: QA Results (year folders → COAs → month folders)
+var MARKET_COA_MONTHS     = 14;     // how many of the newest month folders to read (some strains are harvested months apart)
+var MARKET_COA_MAX_THCA   = 40;     // above this it is a vape/concentrate report, not flower
+var MARKET_COA_CACHE_MIN  = 30;
 // Name on the sheets → name customers see. Looked up on the sheets by the old
 // name; shown in the email (and matched to art) by the new one.
 var MARKET_STRAIN_RENAMES = { 'Colonel Crunch': 'Blue Lobster' };
@@ -1317,12 +1325,80 @@ function readMarketHarvests(everyOpen) {
   return out;
 }
 
-// Latest lab result per strain, from the Cultivera inventory mirror on this
-// spreadsheet: { 'strainkey': { pct: 28.7, date: Date } }. Flower lots only
-// (Flower and Bulk Flower), newest tested batch wins. Never throws: no tab or
-// no headers simply means no potency is shown.
 function _mktStrainKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+// Latest lab result per strain: { 'strainkey': { pct, date, unit, lab } }.
+// COAs from the QA Results folder win; the Cultivera inventory mirror fills in
+// strains that have no COA there. Never throws: a source that cannot be read
+// is skipped, and a strain with no result simply shows no figure.
 function readStrainPotency() {
+  var map = {};
+  try { map = _mktInventoryPotency(); } catch (e) { Logger.log('Inventory potency failed: ' + e); }
+  var coa = {};
+  try { coa = _mktCoaPotency(); } catch (e2) { Logger.log('COA potency failed: ' + e2); }
+  Object.keys(coa).forEach(function(k) { map[k] = coa[k]; });
+  return map;
+}
+
+// COAs: a flower report is named "2026-12-10 - GMO - WA-261209-028.pdf" and its
+// description reads "11155707453446212|thca=27.47|total=?". Reports for other
+// products carry the product in the name ("… - Dry Sift Rosin - Grape Cake - …")
+// and are skipped. Newest flower report per strain; THCA is the figure every
+// report has, so that is the one shown.
+function _mktDriveList(q) {
+  var out = [], token = '';
+  do {
+    var url = 'https://www.googleapis.com/drive/v3/files?pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true'
+      + '&fields=' + encodeURIComponent('nextPageToken,files(id,name,description,mimeType,parents)')
+      + '&q=' + encodeURIComponent(q) + (token ? '&pageToken=' + encodeURIComponent(token) : '');
+    var res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) throw new Error('Drive list failed (' + res.getResponseCode() + ')');
+    var data = JSON.parse(res.getContentText());
+    out = out.concat(data.files || []);
+    token = data.nextPageToken || '';
+  } while (token);
+  return out;
+}
+function _mktInParents(ids) { return '(' + ids.map(function(id) { return "'" + id + "' in parents"; }).join(' or ') + ')'; }
+function _mktCoaPotency() {
+  var cache = CacheService.getScriptCache(), hit = cache.get('mkt_coa_potency_v2');
+  if (hit) {
+    var saved = JSON.parse(hit), back = {};
+    Object.keys(saved).forEach(function(k) { back[k] = { pct: saved[k].pct, date: _mktDate(saved[k].date), unit: saved[k].unit, lab: saved[k].lab }; });
+    return back;
+  }
+  var FOLDER = "mimeType = 'application/vnd.google-apps.folder' and trashed = false and ";
+  var rootId = DriveApp.getFolderById(MARKET_QA_FOLDER_ID).getId();          // also what gives this script Drive access
+  var thisYear = new Date().getFullYear();
+  var years = _mktDriveList(FOLDER + _mktInParents([rootId])).filter(function(f) { var n = parseInt(f.name, 10); return n >= thisYear - 1 && n <= thisYear + 1; });
+  if (!years.length) return {};
+  var coas = _mktDriveList(FOLDER + "name = 'COAs' and " + _mktInParents(years.map(function(f) { return f.id; })));
+  if (!coas.length) return {};
+  var months = _mktDriveList(FOLDER + _mktInParents(coas.map(function(f) { return f.id; })))
+    .filter(function(f) { return /^\d{4}-\d{2}$/.test(f.name); })
+    .sort(function(a, b) { return a.name < b.name ? 1 : a.name > b.name ? -1 : 0; })
+    .slice(0, MARKET_COA_MONTHS);
+  if (!months.length) return {};
+  var files = _mktDriveList("mimeType != 'application/vnd.google-apps.folder' and trashed = false and " + _mktInParents(months.map(function(f) { return f.id; })));
+  var map = {};
+  files.forEach(function(f) {
+    var t = /^(\d{4}-\d{2}-\d{2})\s+-\s+(.+?)\s+-\s+([A-Za-z]{2}-[\w-]+?)(\.pdf)?$/i.exec(String(f.name || '').trim());
+    if (!t || t[2].indexOf(' - ') >= 0) return;                  // not a COA name, or a non-flower product
+    var thca = parseFloat((/thca=([\d.]+)/i.exec(String(f.description || '')) || [])[1]);
+    if (!(thca > 0) || thca > MARKET_COA_MAX_THCA) return;       // no result recorded, or not a flower report
+    var key = _mktStrainKey(t[2]), d = _mktDate(t[1]);
+    if (!key || !d) return;
+    if (!map[key] || d > map[key].date) map[key] = { pct: Math.round(thca * 10) / 10, date: d, unit: 'THCA', lab: t[3] };
+  });
+  var out = {};
+  Object.keys(map).forEach(function(k) { out[k] = { pct: map[k].pct, date: _mktIso(map[k].date), unit: map[k].unit, lab: map[k].lab }; });
+  try { cache.put('mkt_coa_potency_v2', JSON.stringify(out), MARKET_COA_CACHE_MIN * 60); } catch (e) {}
+  return map;
+}
+
+// Cultivera inventory mirror on this spreadsheet. Flower lots only (Flower and
+// Bulk Flower), newest tested batch wins.
+function _mktInventoryPotency() {
   var map = {};
   try {
     var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Inventory');
@@ -1342,14 +1418,20 @@ function readStrainPotency() {
       var key = _mktStrainKey(parts[parts.length - 1]);
       var d = _mktDate(String(row[h.col['Batch Date']] || '').split(' ')[0]);
       if (!key || !d) continue;
-      if (!map[key] || d > map[key].date) map[key] = { pct: Math.round(pct * 10) / 10, date: d };
+      if (!map[key] || d > map[key].date) map[key] = { pct: Math.round(pct * 10) / 10, date: d, unit: '', lab: '' };
     }
   } catch (e) { Logger.log('Potency lookup failed: ' + e); }
   return map;
 }
+// "27.5% THCA" for a COA figure, "28.2%" for a Cultivera one.
+function _mktPotencyText(p) { return p.pct.toFixed(1) + '%' + (p.unit === 'THCA' ? ' THCA' : ''); }
 function _mktPotencyFor(potency, h) {
+  // a renamed strain can have results under both names: a COA beats Cultivera, then the newer one wins
   var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
-  return potency[_mktStrainKey(h.strain)] || potency[_mktStrainKey(show)] || null;
+  var x = potency[_mktStrainKey(h.strain)] || null, y = potency[_mktStrainKey(show)] || null;
+  if (!x || !y || x === y) return x || y;
+  if (!!x.lab !== !!y.lab) return x.lab ? x : y;
+  return y.date > x.date ? y : x;
 }
 
 // What the CRM picker lists: every harvest that is not Closed, newest first.
@@ -1362,7 +1444,7 @@ function listMarketCandidates() {
         key: h.key, strain: MARKET_STRAIN_RENAMES[h.strain] || h.strain, weekOf: _mktIso(h.weekOf),
         delivery: _mktDayLabel(h.delivery), status: h.status, totes: h.totes,
         drying: _mktKey(h.status) === _mktKey(MARKET_STATUS), announced: !!announced[h.key],
-        potency: p ? p.pct : '', potencyDate: p ? _mktIso(p.date) : ''
+        potency: p ? p.pct : '', potencyDate: p ? _mktIso(p.date) : '', potencyUnit: p ? p.unit : '', potencySource: p ? (p.lab ? 'COA ' + p.lab : 'Cultivera') : ''
       };
     });
     list.sort(function(a, b) { return a.weekOf < b.weekOf ? 1 : a.weekOf > b.weekOf ? -1 : a.strain.localeCompare(b.strain); });
@@ -1447,7 +1529,7 @@ function buildWeeklyMarketDraft(opts) {
     // the thumbnail already shows Indica / Sativa / Hybrid, so the text only repeats it when there is no picture
     var pot = _mktPotencyFor(potency, h);
     if (opts.showPotency !== false && !pot && noPotency.indexOf(show) < 0) noPotency.push(show);
-    var detail = [g.genetics, thumb ? '' : g.type, g.breeder ? 'Bred by ' + g.breeder : '', pot ? 'Last tested ' + pot.pct.toFixed(1) + '%' : ''].filter(function(x) { return x; }).join(' · ');
+    var detail = [g.genetics, thumb ? '' : g.type, g.breeder ? 'Bred by ' + g.breeder : '', pot ? 'Last tested ' + _mktPotencyText(pot) : ''].filter(function(x) { return x; }).join(' · ');
     return '- ' + show + (detail ? ': ' + detail : '') + (thumb ? ' | ' + thumb : '');
   }
   function sections(list, label) {
@@ -1536,6 +1618,14 @@ function installWeeklyMarketDraftTrigger() {
     if (t.getHandlerFunction() === 'generateWeeklyMarketDraft') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('generateWeeklyMarketDraft').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
+}
+
+// Run from the editor once after pasting: Google asks for permission to read
+// Drive (needed for the COA folder), then this logs every strain's lab result.
+function TEST_previewCoaPotency() {
+  CacheService.getScriptCache().remove('mkt_coa_potency_v2');
+  var p = _mktCoaPotency(), keys = Object.keys(p).sort();
+  Logger.log(keys.length + ' strains with a COA:\n' + keys.map(function(k) { return k + ': ' + _mktPotencyText(p[k]) + ' (' + _mktIso(p[k].date) + ', ' + p[k].lab + ')'; }).join('\n'));
 }
 
 // Run from the editor to see what the next update would say. Writes nothing.
