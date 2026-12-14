@@ -893,6 +893,9 @@ function doGet(e) {
       });
       return buildResponse({ ok: true, drafts: edOut, count: edOut.length }, callback);
     }
+    if (action === 'marketCandidates') {
+      return buildResponse(listMarketCandidates(), callback);
+    }
     // Email tracking: 'o' = open image, 'k' = click (called by go.html)
     if (action === 'o' || action === 'k') {
       logEmailEvent(action === 'o' ? 'open' : 'click', params);
@@ -902,7 +905,7 @@ function doGet(e) {
     if (action === 'finishCampaign')   return buildResponse(finishEmailCampaign(params), callback);
     if (action === 'emailStats')       return buildResponse(emailCampaignStats(30), callback);
     if (action === 'generateMarketDraft') {
-      return buildResponse(generateWeeklyMarketDraft(), callback);
+      return buildResponse(generateWeeklyMarketDraft(params.keys || '', params.potency), callback);
     }
     if (action === 'setEmailDraftStatus') {
       return buildResponse(setEmailDraftStatus(params.id, params.status, params.user, params.sentCount, params.failedCount), callback);
@@ -1211,6 +1214,12 @@ function TEST_addEmailDraft() {
 // A harvest already listed in an earlier market draft (pending or sent) is not
 // "new" again: it moves to the "still open" section. No new harvests = no draft.
 //
+// Picking by hand: the CRM button first asks for marketCandidates (every harvest
+// that is not Closed), the user ticks the ones to include, and the draft is built
+// from exactly those. Harvests past drying go under "AVAILABLE NOW".
+// Potency:       the newest tested flower lot of that strain on the CRM Master
+//                "Inventory" tab (Cultivera's QA Total), shown as "Last tested 28.7%".
+//
 // Run installWeeklyMarketDraftTrigger() once to schedule it (Mondays, 7am).
 // ══════════════════════════════════════════════════════════════════════════════
 var MARKET_PROCESSING_ID  = '1uhHDmimV8QyvyqjRomLEXAM5w2tFqsF7c8GcgYgNCBk';   // Processing 2.0
@@ -1282,8 +1291,9 @@ function _mktHeader(values, names) {
   return null;
 }
 
-// Harvests currently drying: [{ key, strain (sheet name), weekOf, delivery, totes }]
-function readMarketHarvests() {
+// Harvests currently drying: [{ key, strain (sheet name), weekOf, delivery, totes, status }]
+// With everyOpen = true: every harvest whose status is not Closed.
+function readMarketHarvests(everyOpen) {
   var sh = SpreadsheetApp.openById(MARKET_PROCESSING_ID).getSheetByName(MARKET_PROCESSING_TAB);
   if (!sh) throw new Error('Processing 2.0 has no "' + MARKET_PROCESSING_TAB + '" tab.');
   var values = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 12)).getDisplayValues();
@@ -1293,7 +1303,8 @@ function readMarketHarvests() {
   var out = [], seen = {};
   for (var r = h.row + 1; r < values.length; r++) {
     var row = values[r];
-    if (_mktKey(row[h.col['Status']]) !== _mktKey(MARKET_STATUS)) continue;
+    var status = String(row[h.col['Status']] || '').trim();
+    if (everyOpen ? (!status || _mktKey(status) === 'closed') : _mktKey(status) !== _mktKey(MARKET_STATUS)) continue;
     var strain = String(row[h.col['Strain']] || '').trim();
     var weekOf = _mktDate(row[h.col['Week Of']]);
     if (!strain || !weekOf) continue;
@@ -1301,9 +1312,62 @@ function readMarketHarvests() {
     if (seen[key]) continue;
     seen[key] = true;
     var delivery = new Date(weekOf.getFullYear(), weekOf.getMonth(), weekOf.getDate() + MARKET_DELIVERY_DAYS);
-    out.push({ key: key, strain: strain, weekOf: weekOf, delivery: delivery, totes: totesCol >= 0 ? String(row[totesCol] || '').trim() : '' });
+    out.push({ key: key, strain: strain, weekOf: weekOf, delivery: delivery, totes: totesCol >= 0 ? String(row[totesCol] || '').trim() : '', status: status });
   }
   return out;
+}
+
+// Latest lab result per strain, from the Cultivera inventory mirror on this
+// spreadsheet: { 'strainkey': { pct: 28.7, date: Date } }. Flower lots only
+// (Flower and Bulk Flower), newest tested batch wins. Never throws: no tab or
+// no headers simply means no potency is shown.
+function _mktStrainKey(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function readStrainPotency() {
+  var map = {};
+  try {
+    var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Inventory');
+    if (!sh || sh.getLastRow() < 2) return map;
+    var values = sh.getRange(1, 1, sh.getLastRow(), Math.min(sh.getLastColumn(), 20)).getDisplayValues();
+    var h = _mktHeader(values, ['Product', 'Product-Line', 'Batch Date']);
+    if (!h) return map;
+    var head = values[h.row].map(function(v) { return _mktKey(v); });
+    var cTotal = head.indexOf('qa total'), cThca = head.indexOf('qa thca');
+    for (var r = h.row + 1; r < values.length; r++) {
+      var row = values[r];
+      if (!/^(bulk )?flower$/i.test(String(row[h.col['Product-Line']] || '').trim())) continue;
+      var pct = (cTotal >= 0 ? parseFloat(row[cTotal]) : 0) || (cThca >= 0 ? parseFloat(row[cThca]) : 0) || 0;
+      if (!(pct > 0)) continue;
+      if (pct < 1) pct = pct * 100;
+      var parts = String(row[h.col['Product']] || '').split(' - ');
+      var key = _mktStrainKey(parts[parts.length - 1]);
+      var d = _mktDate(String(row[h.col['Batch Date']] || '').split(' ')[0]);
+      if (!key || !d) continue;
+      if (!map[key] || d > map[key].date) map[key] = { pct: Math.round(pct * 10) / 10, date: d };
+    }
+  } catch (e) { Logger.log('Potency lookup failed: ' + e); }
+  return map;
+}
+function _mktPotencyFor(potency, h) {
+  var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
+  return potency[_mktStrainKey(h.strain)] || potency[_mktStrainKey(show)] || null;
+}
+
+// What the CRM picker lists: every harvest that is not Closed, newest first.
+function listMarketCandidates() {
+  try {
+    var announced = _mktAnnouncedKeys(), potency = readStrainPotency();
+    var list = readMarketHarvests(true).map(function(h) {
+      var p = _mktPotencyFor(potency, h);
+      return {
+        key: h.key, strain: MARKET_STRAIN_RENAMES[h.strain] || h.strain, weekOf: _mktIso(h.weekOf),
+        delivery: _mktDayLabel(h.delivery), status: h.status, totes: h.totes,
+        drying: _mktKey(h.status) === _mktKey(MARKET_STATUS), announced: !!announced[h.key],
+        potency: p ? p.pct : '', potencyDate: p ? _mktIso(p.date) : ''
+      };
+    });
+    list.sort(function(a, b) { return a.weekOf < b.weekOf ? 1 : a.weekOf > b.weekOf ? -1 : a.strain.localeCompare(b.strain); });
+    return { ok: true, harvests: list };
+  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 
 // { 'strain name (lowercase)': { genetics, type, breeder } } from Cultivation Overview.
@@ -1358,11 +1422,21 @@ function _mktAnnouncedKeys() {
 
 // Builds the subject, body and notes without touching the hopper.
 //   → { ok, subject, body, notes, newCount, stillCount, missingGenetics:[...], noArt:[...] }
-function buildWeeklyMarketDraft() {
-  var harvests = readMarketHarvests();
+//   opts.keys        harvest keys picked by hand (omit = every drying harvest)
+//   opts.showPotency false leaves the "Last tested" figure off the rows
+function buildWeeklyMarketDraft(opts) {
+  opts = opts || {};
+  var picked = opts.keys && opts.keys.length ? opts.keys : null;
+  var harvests = readMarketHarvests(!!picked);
+  if (picked) {
+    var want = {}; picked.forEach(function(k) { want[String(k).trim()] = true; });
+    harvests = harvests.filter(function(h) { return want[h.key]; });
+    if (!harvests.length) return { ok: false, error: 'None of the selected harvests are on the Processing 2.0 Summary tab any more. Reopen the picker and choose again.' };
+  }
   var genetics = readStrainGenetics();
   var announced = _mktAnnouncedKeys();
-  var missing = [], noArt = [];
+  var potency = opts.showPotency === false ? {} : readStrainPotency();
+  var missing = [], noArt = [], noPotency = [];
 
   function line(h) {
     var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
@@ -1371,7 +1445,9 @@ function buildWeeklyMarketDraft() {
     var thumb = marketThumbUrl(show, g.type);
     if (!thumb || thumb.indexOf('/' + MARKET_THUMB_FALLBACK + '-') >= 0) noArt.push(show);
     // the thumbnail already shows Indica / Sativa / Hybrid, so the text only repeats it when there is no picture
-    var detail = [g.genetics, thumb ? '' : g.type, g.breeder ? 'Bred by ' + g.breeder : ''].filter(function(x) { return x; }).join(' · ');
+    var pot = _mktPotencyFor(potency, h);
+    if (opts.showPotency !== false && !pot && noPotency.indexOf(show) < 0) noPotency.push(show);
+    var detail = [g.genetics, thumb ? '' : g.type, g.breeder ? 'Bred by ' + g.breeder : '', pot ? 'Last tested ' + pot.pct.toFixed(1) + '%' : ''].filter(function(x) { return x; }).join(' · ');
     return '- ' + show + (detail ? ': ' + detail : '') + (thumb ? ' | ' + thumb : '');
   }
   function sections(list, label) {
@@ -1391,25 +1467,43 @@ function buildWeeklyMarketDraft() {
     }).join('\n\n');
   }
 
-  var fresh = harvests.filter(function(h) { return !announced[h.key]; });
-  var still = harvests.filter(function(h) { return announced[h.key]; });
-  if (!fresh.length) return { ok: true, newCount: 0, stillCount: still.length, skipped: 'No new drying harvests since the last market update.' };
+  function isDrying(h) { return _mktKey(h.status) === _mktKey(MARKET_STATUS); }
+  var fresh = harvests.filter(function(h) { return isDrying(h) && !announced[h.key]; });
+  var still = harvests.filter(function(h) { return isDrying(h) && announced[h.key]; });
+  var ready = harvests.filter(function(h) { return !isDrying(h); });      // only ever non-empty when picked by hand
+  if (!picked && !fresh.length) return { ok: true, newCount: 0, stillCount: still.length, skipped: 'No new drying harvests since the last market update.' };
 
-  var first = fresh.slice().sort(function(a, b) { return a.delivery - b.delivery; })[0].delivery;
-  var body = MARKET_COPY_INTRO + '\n\n' + sections(fresh, 'NEW STRAINS · DELIVERING');
-  if (still.length) body += '\n\n' + sections(still, 'STILL OPEN · DELIVERING');
-  body += '\n\n' + MARKET_COPY_OUTRO;
+  var parts = [MARKET_COPY_INTRO];
+  if (fresh.length) parts.push(sections(fresh, 'NEW STRAINS · DELIVERING'));
+  if (still.length) parts.push(sections(still, 'STILL OPEN · DELIVERING'));
+  if (ready.length) {
+    var seenReady = {};
+    ready.sort(function(a, b) { return (MARKET_STRAIN_RENAMES[a.strain] || a.strain).localeCompare(MARKET_STRAIN_RENAMES[b.strain] || b.strain) || b.weekOf - a.weekOf; });
+    parts.push('AVAILABLE NOW\n' + ready.filter(function(h) {
+      var show = MARKET_STRAIN_RENAMES[h.strain] || h.strain;
+      if (seenReady[show]) return false; seenReady[show] = true; return true;
+    }).map(line).join('\n'));
+  }
+  parts.push(MARKET_COPY_OUTRO);
+  var body = parts.join('\n\n');
 
-  var notes = 'Auto-built from Processing 2.0 (status ' + MARKET_STATUS + '). '
-    + fresh.length + ' new, ' + still.length + ' still open. Totes: '
+  var dry = fresh.length ? fresh : still;
+  var first = dry.length ? dry.slice().sort(function(a, b) { return a.delivery - b.delivery; })[0].delivery : null;
+  var subject = fresh.length ? 'New strains on the Redbird menu · delivering ' + _mktDayLabel(first)
+              : still.length ? 'Open for pre-order on the Redbird menu · delivering ' + _mktDayLabel(first)
+              : 'Available now on the Redbird menu';
+
+  var notes = (picked ? 'Built from the harvests picked in the CRM. ' : 'Auto-built from Processing 2.0 (status ' + MARKET_STATUS + '). ')
+    + fresh.length + ' new, ' + still.length + ' still open' + (ready.length ? ', ' + ready.length + ' available now' : '') + '. Totes: '
     + harvests.map(function(h) { return (MARKET_STRAIN_RENAMES[h.strain] || h.strain) + ' ' + (h.totes || '?'); }).join(', ') + '.'
     + (missing.length ? ' No genetics found for: ' + missing.join(', ') + '.' : '')
     + (noArt.length ? ' Beta Buds thumbnail used for: ' + noArt.join(', ') + '.' : '')
+    + (noPotency.length ? ' No lab result on file for: ' + noPotency.join(', ') + '.' : '')
     + '\nHarvests: ' + harvests.map(function(h) { return h.key; }).join('; ');
 
   return {
-    ok: true, newCount: fresh.length, stillCount: still.length, missingGenetics: missing, noArt: noArt,
-    subject: 'New strains on the Redbird menu · delivering ' + _mktDayLabel(first),
+    ok: true, newCount: fresh.length, stillCount: still.length, readyCount: ready.length, count: harvests.length, missingGenetics: missing, noArt: noArt, noPotency: noPotency,
+    subject: subject,
     body: body, notes: notes,
     buttons: [{ text: 'Shop the new menu', url: MARKET_MENU_URL, color: '#C8102E' }]
   };
@@ -1417,15 +1511,19 @@ function buildWeeklyMarketDraft() {
 
 // Builds this week's update and drops it into the hopper as a pending draft.
 // This is what the weekly trigger and the CRM button run.
-function generateWeeklyMarketDraft() {
+// keysParam: harvest keys joined with ";;" when picked by hand in the CRM (the
+// weekly trigger passes its event object here, which is ignored).
+function generateWeeklyMarketDraft(keysParam, potencyParam) {
+  var keys = typeof keysParam === 'string' ? keysParam.split(';;').map(function(k) { return k.trim(); }).filter(function(k) { return k; }) : [];
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var b = buildWeeklyMarketDraft();
-    if (!b.ok || !b.newCount) { Logger.log(b.skipped || b.error); return { ok: true, created: false, message: b.skipped || '' }; }
+    var b = buildWeeklyMarketDraft({ keys: keys, showPotency: String(potencyParam) !== '0' });
+    if (!b.ok) return { ok: false, error: b.error || 'Could not build the market update.' };
+    if (!keys.length && !b.newCount) { Logger.log(b.skipped); return { ok: true, created: false, message: b.skipped || '' }; }
     var id = addEmailDraft({ source: MARKET_SOURCE, subject: b.subject, body: b.body, buttons: b.buttons, audience: 'all-contacts', notes: b.notes });
     Logger.log('Added market draft ' + id);
-    return { ok: true, created: true, id: id, newCount: b.newCount, stillCount: b.stillCount, missingGenetics: b.missingGenetics, noArt: b.noArt };
+    return { ok: true, created: true, id: id, count: b.count, newCount: b.newCount, stillCount: b.stillCount, readyCount: b.readyCount, missingGenetics: b.missingGenetics, noArt: b.noArt, noPotency: b.noPotency };
   } catch (e) {
     Logger.log('Market draft failed: ' + e);
     return { ok: false, error: String(e && e.message || e) };

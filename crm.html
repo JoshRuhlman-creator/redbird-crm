@@ -12093,19 +12093,71 @@ function rbDraftNote(notes) {
   return String(notes || '').replace(/^Harvests:.*$/m, '').trim();
 }
 
-// Ask the backend to build this week's market update now (same thing the
-// weekly schedule does). It only adds a draft to the hopper; nothing is sent.
+// "Build market update": lists the harvests that could go in the email, lets the
+// user tick the ones to include (and whether to show potency), then asks the
+// backend to build the draft from exactly that selection. Nothing is sent.
+var RB_MARKET_PICK = [];
 function buildMarketDraftNow() {
   var btn = document.getElementById('draftMarketBtn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Building…'; }
-  rbBackendGet({ action: 'generateMarketDraft' }, function(res) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Loading…'; }
+  rbBackendGet({ action: 'marketCandidates' }, function(res) {
     if (btn) { btn.disabled = false; btn.textContent = 'Build market update'; }
+    if (!res || !res.ok) { showToast('Could not load the harvest list: ' + ((res && res.error) || 'unknown error')); return; }
+    if (!res.harvests) { showToast('This needs the updated Code.gs deployed in Apps Script.'); return; }
+    RB_MARKET_PICK = res.harvests;
+    rbShowMarketPicker();
+  });
+}
+function rbMarketEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function rbShowMarketPicker() {
+  var list = RB_MARKET_PICK, drying = list.filter(function(h) { return h.drying; }), other = list.filter(function(h) { return !h.drying; });
+  var anyNew = drying.some(function(h) { return !h.announced; });
+  function row(h, checked) {
+    return '<label style="display:flex;gap:10px;align-items:flex-start;padding:7px 4px;border-top:1px solid #eee;cursor:pointer;font-size:13px">'
+      + '<input type="checkbox" class="rbMktPick" value="' + rbMarketEsc(h.key) + '"' + (checked ? ' checked' : '') + ' onchange="rbMarketPickCount()" style="margin-top:3px">'
+      + '<span style="flex:1"><b>' + rbMarketEsc(h.strain) + '</b>'
+      + ' <span style="color:#888;font-size:11px">week of ' + rbMarketEsc(h.weekOf) + ' · ' + rbMarketEsc(h.totes || '?') + ' totes · ' + rbMarketEsc(h.status)
+      + (h.drying ? ' · delivers ' + rbMarketEsc(h.delivery) : '') + '</span>'
+      + (h.announced ? ' <span style="font-size:10px;background:#f1f1f1;color:#666;border-radius:3px;padding:1px 5px">already announced</span>' : (h.drying ? ' <span style="font-size:10px;background:#e7f6ec;color:#1a7f37;border-radius:3px;padding:1px 5px">new</span>' : ''))
+      + '</span><span style="font-size:12px;color:#555;white-space:nowrap">' + (h.potency ? rbMarketEsc(Number(h.potency).toFixed(1)) + '%' : '<span style="color:#bbb">no test</span>') + '</span></label>';
+  }
+  var h = '<div style="background:#fff;border-radius:10px;padding:20px;width:min(640px,94vw);max-height:88vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.25);font-family:inherit">'
+    + '<div style="font-weight:600;font-size:15px">Build market update</div>'
+    + '<div style="font-size:12px;color:#777;margin:4px 0 12px">Tick the harvests to put in the email. The number on the right is the strain\'s latest flower lab result in Cultivera.</div>'
+    + '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#666;margin-top:6px">Drying now (pre-order)</div>'
+    + (drying.length ? drying.map(function(x) { return row(x, anyNew ? !x.announced : true); }).join('') : '<div style="font-size:12px;color:#999;padding:8px 4px">Nothing is drying right now.</div>')
+    + '<div style="font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#666;margin-top:16px">Past drying (listed as "Available now" if ticked)</div>'
+    + (other.length ? other.map(function(x) { return row(x, false); }).join('') : '<div style="font-size:12px;color:#999;padding:8px 4px">None.</div>')
+    + '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-top:16px;cursor:pointer"><input type="checkbox" id="rbMktPotency" checked> Show potency on each strain ("Last tested 28.7%")</label>'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">'
+    + '<span id="rbMktCount" style="font-size:12px;color:#777"></span>'
+    + '<span><button class="camp-tpl-btn" onclick="rbCloseMarketPicker()">Cancel</button> '
+    + '<button class="camp-tpl-btn" id="rbMktGo" style="background:#C8102E;color:#fff;border-color:#C8102E" onclick="rbBuildPickedMarketDraft()">Build draft</button></span></div></div>';
+  var m = document.getElementById('rbMarketPicker');
+  if (!m) { m = document.createElement('div'); m.id = 'rbMarketPicker'; m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:1200'; document.body.appendChild(m); }
+  m.innerHTML = h; m.style.display = 'flex';
+  rbMarketPickCount();
+}
+function rbMarketPicked() { return Array.prototype.slice.call(document.querySelectorAll('.rbMktPick:checked')).map(function(x) { return x.value; }); }
+function rbMarketPickCount() {
+  var n = rbMarketPicked().length, el = document.getElementById('rbMktCount'), go = document.getElementById('rbMktGo');
+  if (el) el.textContent = n + ' selected';
+  if (go) go.disabled = !n;
+}
+function rbCloseMarketPicker() { var m = document.getElementById('rbMarketPicker'); if (m) m.style.display = 'none'; }
+function rbBuildPickedMarketDraft() {
+  var keys = rbMarketPicked(), go = document.getElementById('rbMktGo');
+  if (!keys.length) return;
+  var potency = (document.getElementById('rbMktPotency') || {}).checked === false ? '0' : '1';
+  if (go) { go.disabled = true; go.textContent = 'Building…'; }
+  rbBackendGet({ action: 'generateMarketDraft', keys: keys.join(';;'), potency: potency }, function(res) {
+    if (go) { go.disabled = false; go.textContent = 'Build draft'; }
     if (res && res.ok && res.created) {
-      showToast('Market update added to the hopper (' + res.newCount + ' new strain' + (res.newCount === 1 ? '' : 's') + ')');
+      rbCloseMarketPicker();
+      showToast('Market update added to the hopper (' + (res.count || keys.length) + ' strain' + ((res.count || keys.length) === 1 ? '' : 's') + ')'
+        + (res.noPotency && res.noPotency.length ? '. No lab result for: ' + res.noPotency.join(', ') : ''));
     } else if (res && res.ok && res.created === false) {
-      showToast(res.message || 'Nothing new to announce.');
-    } else if (res && res.ok) {
-      showToast('This needs the updated Code.gs deployed in Apps Script.');
+      showToast(res.message || 'Nothing was built.');
     } else {
       showToast('Could not build the market update: ' + ((res && res.error) || 'unknown error'));
     }
