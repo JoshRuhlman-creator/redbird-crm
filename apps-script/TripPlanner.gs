@@ -34,7 +34,8 @@ var TRIP = {
   freezeDays:      7,      // pick list + Cultivera rows this many days before departure
   maxDropsPerDay:  7,
   dropMinutes:     15,     // time on site for a drop-in
-  maxExtraDrive:   30,     // minutes of extra driving one drop-in may add
+  maxExtraDrive:   30,
+  minStoreSales:   10000,      // drop-ins: skip stores under this average monthly retail sales (closed / not reporting)     // minutes of extra driving one drop-in may add
   searchKm:        40,     // drop-ins are looked for within this distance of a day's meetings
   splitKm:         250,    // meeting days farther apart than this are separate trips
   dayStart:        '08:30',
@@ -91,6 +92,7 @@ function runTripPlanner(opts) {
     ctx.bounced = _tpBounced(ctx.log);
     ctx.samplesQtr = _tpQuarterSamples(ss, today);
     ctx.joints12 = _tpJointBuyers(ss, today);
+    ctx.storeSales = _tpStoreSales(ss);
     var old = _tpReadPlan(ss);
 
     var meetings = _tpMeetings(ctx);
@@ -292,10 +294,12 @@ function _tpPickDrops(ctx, day, firstDay, meetings, used) {
     if (!a.addr || used[_tpKey(a, a.name)] || used['addr:' + a.addr.toLowerCase()]) return false;
     if (!_tpStoreContacts(ctx, a.name).length) return false;                       // no good email = no way to get a yes
     if (a.license && (ctx.samplesQtr[a.license] || 0) + _tpPackUnits() > TRIP.quarterCap) return false;
+    a._sales = ctx.storeSales[a.license] || 0;
+    if (a._sales < TRIP.minStoreSales) return false;                               // biggest stores only; no data = skip
     var pt = _tpPoint(ctx, a.addr); if (!pt) return false;
     a._km = Math.min.apply(null, mPts.map(function (q) { return _tpKm(pt, q); }));
     return a._km <= TRIP.searchKm;
-  }).sort(function (x, y) { return x._km - y._km; }).slice(0, 15);
+  }).sort(function (x, y) { return y._sales - x._sales; }).slice(0, 15);         // the 15 biggest stores in range
 
   var picked = [];
   while (picked.length < TRIP.maxDropsPerDay) {
@@ -322,7 +326,8 @@ function _tpPickDrops(ctx, day, firstDay, meetings, used) {
           extra = toC + cToQ - pToQ;
         }
         if (extra > TRIP.maxExtraDrive) continue;
-        var score = extra - (ctx.joints12[a.license] ? 0 : 10);   // stores not buying our pre-rolls go first
+        // Biggest store first; drive time only has to fit (<= maxExtraDrive). Ties: less driving.
+        var score = -a._sales + Math.max(0, extra);
         if (!best || score < best.score) best = { a: a, i: i, arrive: arrive, leave: leave, extra: Math.max(0, Math.round(extra)), score: score };
       }
     });
@@ -330,7 +335,7 @@ function _tpPickDrops(ctx, day, firstDay, meetings, used) {
     best.a._done = true;
     cands.forEach(function (c) { if (c.addr === best.a.addr) c._done = true; });   // same storefront under two licenses
     var stop = { kind: 'Drop-in', name: best.a.name, acct: best.a, start: best.arrive, end: best.leave, addr: best.a.addr, extra: best.extra,
-      note: ctx.joints12[best.a.license] ? '' : 'Not buying Redbird pre-rolls (12 mo)' };
+      note: 'Store sales $' + Math.round(best.a._sales).toLocaleString('en-US') + '/mo' + (ctx.joints12[best.a.license] ? '' : ' · not buying Redbird pre-rolls (12 mo)') };
     seq.splice(best.i + 1, 0, { addr: stop.addr, start: stop.start, end: stop.end });
     picked.push(stop);
   }
@@ -569,6 +574,16 @@ function _tpAccounts(ss) {
     return { name: String(r['Trade Name'] || '').trim(), license: String(r['License #'] || '').trim(), city: String(r['City'] || '').trim(),
       county: r['County'] || '', addr: r['Address'] ? addr : '' };
   }).filter(function (a) { return a.name; });
+}
+// Average monthly retail sales per license (RetailerSales tab: latest year with data).
+function _tpStoreSales(ss) {
+  var out = {};
+  _tpReadTab(ss, 'RetailerSales').forEach(function (r) {
+    var v = parseFloat(String(r['AvgMonthly 2026'] || '').replace(/[$,]/g, '')) || parseFloat(String(r['AvgMonthly 2025'] || '').replace(/[$,]/g, '')) || 0;
+    var lic = String(r['License'] || '').trim();
+    if (lic) out[lic] = Math.max(out[lic] || 0, v);
+  });
+  return out;
 }
 function _tpAcctByLicense(ctx, lic) {
   lic = String(lic || '').trim(); if (!lic) return null;
