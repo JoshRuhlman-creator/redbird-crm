@@ -12,9 +12,9 @@ set -e
 BRANCH="${BRANCH:-main}"
 DIR=/opt/redbird-sync
 cd "$DIR"
-curl -fsSL "https://raw.githubusercontent.com/JoshRuhlman-creator/redbird-crm/$BRANCH/vm/sample-submitter.js" -o sample-submitter.js.new
-node -c sample-submitter.js.new
-mv sample-submitter.js.new sample-submitter.js
+curl -fsSL "https://raw.githubusercontent.com/JoshRuhlman-creator/redbird-crm/$BRANCH/vm/sample-submitter.js" -o sample-submitter.tmp.js
+node -c sample-submitter.tmp.js
+mv sample-submitter.tmp.js sample-submitter.js
 mkdir -p logs
 for f in load-env.js .env credentials.json; do [ -f "$f" ] || { echo "MISSING $DIR/$f: the order sync setup is needed first"; exit 1; }; done
 grep -q '^CULTIVERA_USER=' .env || { echo "MISSING CULTIVERA_USER in .env"; exit 1; }
