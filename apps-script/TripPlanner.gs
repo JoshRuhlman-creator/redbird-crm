@@ -18,8 +18,8 @@
 //                  Only Yes (or "Yes" typed in the Override column) gets samples.
 //  5. Freeze     — TRIP.freezeDays before departure: picks the freshest pack
 //                  (2 pre-roll strains in both sizes + 2 strains of 3.5g flower),
-//                  writes the floor pick list (the Cultivera cart rows the server
-//                  job builds), and emails Josh.
+//                  writes the floor pick list (the rows the server job submits as
+//                  one trade-sample order per stop), and emails Josh.
 //  6. Log        — on each stop's day the samples are logged to the store's
 //                  activity (type "sample"), unless the stop is marked Skipped.
 //
@@ -484,9 +484,10 @@ function _tpPickFlower(ctx, needEach, joints) {
 }
 
 var TRIP_PICK_COLS = ['Trip', 'Stop date', 'Stop', 'Store', 'License #', 'Strain', 'Size', 'Product', 'Barcode', 'Units',
-  'Harvest week', 'Driver', 'Vehicle', 'Cultivera', 'Cultivera cart #', 'Notes'];
-// "Cultivera" = To draft → the server job builds a trade-sample cart for the stop
-// (a draft: Josh reviews and submits it), then writes "Cart drafted" + the cart #.
+  'Harvest week', 'Driver', 'Vehicle', 'Cultivera', 'Cultivera order #', 'Notes'];
+// "Cultivera" = To submit → the server job (vm/sample-submitter.js) submits one trade-sample
+// order per stop, est. delivery = the stop date, sublots one line so it shows as Partially
+// Sublotted for fulfillment, then writes "Submitted" + the order #.
 function _tpWritePickList(ctx, tripId, stops, pack) {
   var sh = ctx.ss.getSheetByName(TRIP_PICK_TAB) || ctx.ss.insertSheet(TRIP_PICK_TAB);
   if (sh.getLastRow() === 0) { sh.appendRow(TRIP_PICK_COLS); sh.setFrozenRows(1); }
@@ -495,7 +496,7 @@ function _tpWritePickList(ctx, tripId, stops, pack) {
     pack.lines.forEach(function (l) {
       out.push([tripId, r['Date'], r['Stop'], r['Store'], r['License #'], l.strain, l.size, l.product, l.barcode, 1,
         l.harvest ? Utilities.formatDate(l.harvest, ctx.tz, 'yyyy-MM-dd') : '', TRIP.driver, TRIP.vehicle,
-        r['License #'] ? 'To draft' : 'No license on file', '', '']);
+        r['License #'] ? 'To submit' : 'No license on file', '', '']);
     });
   });
   if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, TRIP_PICK_COLS.length).setValues(out);
@@ -513,7 +514,7 @@ function _tpEmailPickList(ctx, tripId, stops, pack, tripRows) {
   });
   lines.push('');
   lines.push('Label every unit "TRADE SAMPLE – NOT FOR RESALE OR DONATION".');
-  lines.push('The server job builds one trade-sample cart per stop in Cultivera; review and submit each one.');
+  lines.push('The server job submits one trade-sample order per stop in Cultivera (est. delivery = the stop date) and sublots one line, so each shows as Partially Sublotted on the Fulfillment board.');
   lines.push('');
   lines.push('STOPS');
   stops.forEach(function (r) { lines.push('- ' + r['Date'] + ' ' + r['Time'] + ' · ' + r['Store'] + ' (' + r['Type'] + ')' + (r['License #'] ? ' · lic ' + r['License #'] : ' · NO LICENSE ON FILE')); });

@@ -8,11 +8,15 @@
 // Reads two tabs on CRM Master that the Apps Script trip planner fills:
 //
 //  "Sample Orders"   (20-day rule)  Status "To submit"  → one SUBMITTED order per store,
-//                    every line marked Trade Sample, est. delivery date set, not manifested.
-//                    Writes Status "Submitted" + the Cultivera order #, and logs a
-//                    "sample" row to Activity_Log.
-//  "Trip Pick List"  (store visits) Cultivera "To draft" → one CART per stop (a draft):
-//                    Josh reviews and submits it. Writes "Cart drafted" + the cart #.
+//                    est. delivery = the queued date, delivered by Terpene Transit. Also logs
+//                    a "sample" row to Activity_Log.
+//  "Trip Pick List"  (store visits) Cultivera "To submit" → one SUBMITTED order per stop,
+//                    est. delivery = the stop date (Josh drives them).
+// Every order: all lines marked Trade Sample, not manifested, and ONE line sublotted
+// (Sublot Selected) so it lands in Partially Sublotted on the Fulfillment board.
+// Cultivera refuses Skip Sublot on samples, so this is a real sublot of one line.
+// If the sublot step fails, the row says "Submitted · sublot pending" and the next run
+// retries only that step.
 //
 // Safety: a store that already has an open cart is left alone; nothing is submitted
 // unless every line is in the cart, marked Trade Sample, and the grand total is $0.00;
@@ -30,7 +34,8 @@ const PICK_TAB = 'Trip Pick List';
 const LOG_TAB = 'Activity_Log';
 const MAX_JOBS = parseInt(process.env.SAMPLE_MAX_JOBS || '15', 10);   // per run
 const LEAD_DAYS = 7;                                                   // est. delivery is never closer than this...
-const MIN_LEAD_DAYS = 2;                                               // ...when a queued date has already gone by
+const MIN_LEAD_DAYS = 2;
+const SUBLOT_PENDING = 'Submitted · sublot pending';                                               // ...when a queued date has already gone by
 
 // ── small helpers ───────────────────────────────────────────────────────────
 const log = (...a) => console.log('[' + new Date().toISOString() + ']', ...a);
@@ -85,12 +90,20 @@ async function appendLog(sheets, row) {
 
 // ── the queue ───────────────────────────────────────────────────────────────
 async function buildQueue(sheets) {
-  const jobs = [], stale = [];
+  const jobs = [], stale = [], sublots = {};
+  // Orders already submitted whose one-line sublot still has to be done (one job per order).
+  const addSublot = (tab, r, statusCol) => {
+    const fid = (String(r['Notes'] || '').match(/fid (\d+)/) || [])[1];
+    const k = tab.name + '|' + (r['Cultivera order #'] || fid);
+    if (!sublots[k]) { sublots[k] = { kind: 'sublot', tab, rows: [], store: r['Store'], license: String(r['License #'] || '').trim(), fid, orderNo: r['Cultivera order #'], statusCol }; jobs.push(sublots[k]); }
+    sublots[k].rows.push(r);
+  };
   const orders = await readTab(sheets, ORDERS_TAB);
   if (orders) {
     const groups = {};
     orders.rows.forEach(r => {
       if (r['Status'] === 'Submitting') stale.push({ tab: orders, row: r, statusCol: 'Status' });
+      if (r['Status'] === SUBLOT_PENDING) { addSublot(orders, r, 'Status'); return; }
       if (r['Status'] !== 'To submit') return;
       const k = [r['License #'], r['Estimated delivery'], r['Trigger order']].join('|');
       (groups[k] = groups[k] || []).push(r);
@@ -106,15 +119,17 @@ async function buildQueue(sheets) {
   if (pick) {
     const groups = {};
     pick.rows.forEach(r => {
-      if (r['Cultivera'] === 'Building cart') stale.push({ tab: pick, row: r, statusCol: 'Cultivera' });
-      if (r['Cultivera'] !== 'To draft') return;
+      if (r['Cultivera'] === 'Building cart' || r['Cultivera'] === 'Submitting') stale.push({ tab: pick, row: r, statusCol: 'Cultivera' });
+      if (r['Cultivera'] === SUBLOT_PENDING) { addSublot(pick, r, 'Cultivera'); return; }
+      if (r['Cultivera'] !== 'To submit' && r['Cultivera'] !== 'To draft') return;
       const k = [r['Trip'], r['License #'], r['Stop date']].join('|');
       (groups[k] = groups[k] || []).push(r);
     });
     Object.keys(groups).forEach(k => {
       const rows = groups[k], r = rows[0];
-      jobs.push({ kind: 'cart', tab: pick, rows, store: r['Store'], license: String(r['License #'] || '').trim(),
-        est: parseDay(r['Stop date']), trip: r['Trip'], products: rows.map(x => x['Product']), statusCol: 'Cultivera', idCol: 'Cultivera cart #' });
+      jobs.push({ kind: 'trip', tab: pick, rows, store: r['Store'], license: String(r['License #'] || '').trim(),
+        est: parseDay(r['Stop date']), trip: r['Trip'], products: rows.map(x => x['Product']), statusCol: 'Cultivera',
+        idCol: pick.header.indexOf('Cultivera order #') >= 0 ? 'Cultivera order #' : 'Cultivera cart #' });
     });
   }
   // Soonest delivery first, so a short run still gets the urgent ones done.
@@ -283,25 +298,72 @@ class Cultivera {
     if (await dlg.waitFor({ timeout: 4000 }).then(() => true).catch(() => false)) await dlg.locator('button.confirm').click();
     await p.waitForURL(/#\/order\/\d+\/\d+/, { timeout: 45000 });
     const m = p.url().match(/#\/order\/(\d+)\/(\d+)/);
-    const orderNo = m[2];
+    const orderNo = m[2], fid = m[1];
     // The date entered on the review page doesn't always stick: set it again on the order.
     await p.locator('input[placeholder="Est. Delivery Date"]').first().waitFor({ timeout: 20000 });
     let estOk = (await p.locator('input[placeholder="Est. Delivery Date"]').first().inputValue()).startsWith(cultiveraDate(est).slice(0, 10));
     if (!estOk) estOk = await this.setEstDate(est, 'button:has-text("Save date")');
-    return { orderNo, estOk };
+    return { orderNo, fid, estOk };
+  }
+
+  // Fulfillment order page: sublot the first fully allocated line (Sublot Selected).
+  // Leaves the order Partially Sublotted so fulfillment picks it up. Returns that line's product.
+  async sublotOneLine(fid) {
+    const p = this.page;
+    const open = async (reload) => {
+      if (reload) await p.reload({ waitUntil: 'domcontentloaded' });
+      else await p.goto(this.base + '/fulfillment#/order/' + fid, { waitUntil: 'domcontentloaded' });
+      await p.locator('input[ng-model="i.selected"]').first().waitFor({ timeout: 30000 });
+      await sleep(1500);
+    };
+    await open();
+    const boxes = p.locator('input[ng-model="i.selected"]');
+    const lines = await boxes.evaluateAll(els => els.map(el => { const r = el.closest('tr') || el.parentElement.parentElement; return (r.innerText || '').replace(/\s+/g, ' ').trim(); }));
+    if (lines.some(t => /\bSublotted\b/.test(t))) return '(a line was already sublotted)';
+    const k = lines.findIndex(t => /Fully Allocated/i.test(t));
+    if (k < 0) throw new Error('no line is allocated yet, so nothing can be sublotted');
+    for (let i = 0; i < lines.length; i++) if (await boxes.nth(i).isChecked()) await boxes.nth(i).uncheck();
+    await boxes.nth(k).check();
+    await p.locator('a[ng-click="vm.sublotSelected()"]').click();
+    const go = p.locator('.modal.in button[ng-click="vm.sublotSelectedOrder()"]');
+    await go.waitFor({ timeout: 15000 });
+    await go.click();
+    const err = p.locator('.sweet-alert.visible');
+    if (await err.waitFor({ timeout: 6000 }).then(() => true).catch(() => false)) {
+      const msg = (await err.innerText()).replace(/\s+/g, ' ').trim();
+      await err.locator('button.confirm').click().catch(() => {});
+      if (/error|cannot|not /i.test(msg)) throw new Error('Cultivera refused the sublot: ' + msg.slice(0, 120));
+    }
+    await sleep(2000);
+    await open(true);
+    const body = (await p.locator('body').innerText()).replace(/\s+/g, ' ');
+    if (!/PARTIALLY SUBLOTTED|\bSUBLOTTED\b/.test(body)) throw new Error('sublot did not show on the order');
+    return (lines[k].match(/^\d*\s*(.+?)\s+(DOH|Fully Allocated)/) || [, lines[k].slice(0, 60)])[1];
   }
 }
 
 // ── one job ─────────────────────────────────────────────────────────────────
 async function runJob(c, sheets, job, opts) {
-  const label = (job.kind === 'order' ? 'Sample order' : 'Trip cart') + ' for ' + job.store + ' (' + job.license + ')';
+  const what = { order: 'Sample order', trip: 'Trip order', sublot: 'Sublot for order ' + (job.orderNo || '') };
+  const label = what[job.kind] + ' for ' + job.store + ' (' + job.license + ')';
+  if (job.kind === 'sublot') {
+    if (!job.fid) throw new Error('order ' + job.orderNo + ' has no fulfillment id in Notes: sublot one line by hand');
+    if (opts.dryRun) { log('DRY RUN ' + label + ': would sublot one line'); return; }
+    const line = await c.sublotOneLine(job.fid);
+    await setCells(sheets, job.tab, job.rows, { [job.statusCol]: 'Submitted', Notes: stamp() + ' · Partially Sublotted (sublotted: ' + line + ') · fid ' + job.fid });
+    log(label + ': sublotted ' + line);
+    return;
+  }
   if (!job.license) throw new Error('No license on file');
   let est = job.est;
-  if (job.kind === 'order' && (!est || est < addDays(today(), MIN_LEAD_DAYS))) est = addDays(today(), LEAD_DAYS);   // queued date already gone by
+  if (!est || est < addDays(today(), job.kind === 'trip' ? 0 : MIN_LEAD_DAYS)) {
+    if (job.kind === 'trip') throw new Error('stop date ' + (est ? iso(est) : '(none)') + ' has passed');
+    est = addDays(today(), LEAD_DAYS);   // queued date already gone by
+  }
   const acct = await c.findAccount(job.license);
   if (opts.dryRun) { log('DRY RUN ' + label + ': account found (client ' + acct.clientId + '), would add ' + job.products.join(', ')); return; }
   log(label + ': building cart with ' + job.products.length + ' lines');
-  await setCells(sheets, job.tab, job.rows, { [job.statusCol]: job.kind === 'order' ? 'Submitting' : 'Building cart' });
+  await setCells(sheets, job.tab, job.rows, { [job.statusCol]: 'Submitting' });
   let cartId = '';
   try {
     cartId = await c.newCart(acct);
@@ -314,20 +376,31 @@ async function runJob(c, sheets, job, opts) {
     e.beforeSubmit = true;
     throw e;
   }
-  if (job.kind === 'cart' || opts.cartOnly) {
+  if (opts.cartOnly) {
     await setCells(sheets, job.tab, job.rows, { [job.statusCol]: 'Cart drafted', [job.idCol]: cartId,
-      Notes: stamp() + ' · trade-sample cart ready for ' + iso(est || today()) + ': review and submit it in Cultivera' });
+      Notes: stamp() + ' · trade-sample cart ready for ' + iso(est) + ': review and submit it in Cultivera' });
     log(label + ': cart ' + cartId + ' drafted');
     return;
   }
   let submitted = false;
   const res = await c.submit(est, async () => { submitted = true; }).catch(e => { e.beforeSubmit = !submitted; e.cartId = cartId; throw e; });
-  await setCells(sheets, job.tab, job.rows, { Status: 'Submitted', [job.idCol]: res.orderNo,
-    Notes: stamp() + ' · submitted, est. delivery ' + iso(est) + (res.estOk ? '' : ' (CHECK: est. date did not save)') + (job.transporter ? ' · ' + job.transporter : '') });
-  await appendLog(sheets, [stamp() + ':00', job.store, 'sample',
-    'Trade sample order ' + res.orderNo + ' submitted: ' + job.products.join(', ') + ' · est. delivery ' + iso(est) +
-    (job.transporter ? ' · ' + job.transporter : '') + ' · 20 days after ' + job.trigger, 'Sample submitter', iso(est)]);
+  const by = job.kind === 'trip' ? 'Josh · Ford Edge' : (job.transporter || '');
+  const base = stamp() + ' · submitted, est. delivery ' + iso(est) + (res.estOk ? '' : ' (CHECK: est. date did not save)') + (by ? ' · ' + by : '');
+  await setCells(sheets, job.tab, job.rows, { [job.statusCol]: SUBLOT_PENDING, [job.idCol]: res.orderNo, Notes: base + ' · fid ' + res.fid });
+  if (job.kind === 'order') {
+    await appendLog(sheets, [stamp() + ':00', job.store, 'sample',
+      'Trade sample order ' + res.orderNo + ' submitted: ' + job.products.join(', ') + ' · est. delivery ' + iso(est) +
+      (by ? ' · ' + by : '') + ' · 20 days after ' + job.trigger, 'Sample submitter', iso(est)]);
+  }
   log(label + ': order ' + res.orderNo + ' submitted, est ' + iso(est) + (res.estOk ? '' : ' (est date did not save)'));
+  try {
+    const line = await c.sublotOneLine(res.fid);
+    await setCells(sheets, job.tab, job.rows, { [job.statusCol]: 'Submitted', Notes: base + ' · Partially Sublotted (sublotted: ' + line + ') · fid ' + res.fid });
+    log(label + ': sublotted ' + line);
+  } catch (e) {
+    await setCells(sheets, job.tab, job.rows, { Notes: base + ' · sublot not done yet (' + String(e.message).split('\n')[0] + '), retrying next run · fid ' + res.fid });
+    log(label + ': sublot step failed, will retry: ' + String(e.message).split('\n')[0]);
+  }
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
@@ -356,9 +429,13 @@ async function run(opts) {
         log('ERROR ' + job.kind + ' ' + job.store + ' (' + job.license + '): ' + e.message);
         const shot = path.join(__dirname, 'logs', 'sample-error-' + Date.now() + '.png');
         try { fs.mkdirSync(path.dirname(shot), { recursive: true }); await page.screenshot({ path: shot, fullPage: true }); } catch (x) {}
+        if (job.kind === 'sublot') {   // the order exists: keep retrying the sublot, just record why
+          await setCells(sheets, job.tab, job.rows, { Notes: stamp() + ' · sublot not done yet (' + e.message + '), retrying next run · fid ' + job.fid }).catch(() => {});
+          continue;
+        }
         const status = e.beforeSubmit === false ? 'Check Cultivera' : 'Error';
         await setCells(sheets, job.tab, job.rows, { [job.statusCol]: status,
-          Notes: stamp() + ' · ' + e.message + (e.beforeSubmit === false ? ' · the submit was clicked: look in Cultivera before setting this back' : ' · set back to "' + (job.kind === 'order' ? 'To submit' : 'To draft') + '" to retry') }).catch(() => {});
+          Notes: stamp() + ' · ' + e.message + (e.beforeSubmit === false ? ' · the submit was clicked: look in Cultivera before setting this back' : ' · set back to "To submit" to retry') }).catch(() => {});
       }
     }
   } finally { await browser.close(); }
