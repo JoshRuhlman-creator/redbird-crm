@@ -175,8 +175,17 @@
     }).catch(function () { /* tab is optional */ });
     // Trip planner output (apps-script/TripPlanner.gs writes this tab every hour)
     var pTrips = fetchTab('Trip Plan').then(function (rows) { st.trips = rows; }).catch(function () { st.trips = []; });
+    // Store size (average monthly retail sales) for the Missing contact list.
+    var pSales = fetchTab('RetailerSales').then(function (rows) {
+      var m = {};
+      rows.forEach(function (r) {
+        var v = parseFloat(String(r['AvgMonthly 2026'] || '').replace(/[$,]/g, '')) || parseFloat(String(r['AvgMonthly 2025'] || '').replace(/[$,]/g, '')) || 0;
+        var lic = String(r['License'] || '').trim(); if (lic) m[lic] = Math.max(m[lic] || 0, v);
+      });
+      st.sales = m;
+    }).catch(function () { st.sales = {}; });
     R.load(); R.onReady(render);
-    Promise.all([pLog, pPlain, pTrips]).then(function () { st.logLoading = false; render(); });
+    Promise.all([pLog, pPlain, pTrips, pSales]).then(function () { st.logLoading = false; render(); });
   }
 
   // ── build the queue ──────────────────────────────────────────────────
@@ -447,6 +456,7 @@
     if (st.logError) h += '<div class="wq-warn">' + esc(st.logError) + '. Visits, maintenance and calls may show as due when they aren\'t.</div>';
     h += planBanner(live, route, next);
     h += tripsPanel();
+    h += missingPanel();
 
     // Kind chips
     h += '<div class="wq-bar"><div class="wq-chips">';
@@ -537,6 +547,57 @@
     });
     return h + '</div>';
   }
+  // ── Missing contact: big stores with no working email ─────────────────
+  // Trip drop-ins need a yes to the heads-up email, so a big store with no email (or only
+  // bounced ones) can never be picked. Stores at MISSING_MIN+ a month in retail sales,
+  // biggest first; stores in an area with a trip in the next 3 weeks go to the top.
+  var MISSING_MIN = 100000;
+  function missingPanel() {
+    var A = window.ACCOUNT_DATA || {};
+    if (!st.sales || !window._contactsLoaded) return '';
+    var bounced = {};
+    (st.log || []).forEach(function (e) {
+      if (e.type === 'bounce') bounceAddrs(e.notes).slice(0, 1).forEach(function (x) { bounced[x] = true; });
+    });
+    (st.log || []).forEach(function (e) {
+      if (e.type === 'bounce-fixed') bounceAddrs(e.notes).forEach(function (x) { delete bounced[x]; });
+    });
+    var soon = isoDay(addDays(todayMid(), 21)), tripRegions = {}, tripOf = {};
+    (st.trips || []).forEach(function (r) {
+      if (r['Date'] && r['Date'] >= isoDay(todayMid()) && r['Date'] <= soon) { var g = R.of(r['Store']); tripRegions[g] = true; tripOf[g] = tripOf[g] || r['Trip']; }
+    });
+    var list = [];
+    Object.keys(A).forEach(function (name) {
+      var a = A[name] || {}, lic = String(a.license || '').trim();
+      var sales = st.sales[lic] || 0;
+      if (sales < MISSING_MIN) return;
+      var cs = contactsFor(name) || [];
+      var ok = cs.some(function (c) { return bounceAddrs(c.email || '').some(function (x) { return !bounced[x]; }); });
+      if (ok) return;
+      var g = R.of(name);
+      list.push({ name: name, lic: lic, city: a.city || '', region: g, sales: sales, trip: tripRegions[g] ? tripOf[g] : '', bouncedOnly: cs.some(function (c) { return c.email; }) });
+    });
+    if (!list.length) return '';
+    list.sort(function (x, y) { return (y.trip ? 1 : 0) - (x.trip ? 1 : 0) || y.sales - x.sales; });
+    var open = ui.open['missing'], soonN = list.filter(function (x) { return x.trip; }).length;
+    var h = '<div class="wq-trips"><a class="wq-trip-sum" onclick="WorkQueue.toggleMissing()">' + (open ? '▾ ' : '▸ ')
+      + '<b>Missing contact</b> · ' + list.length + ' stores doing ' + money(MISSING_MIN) + '+/mo with no working email'
+      + (soonN ? ' · <span class="wq-trip-warn">' + soonN + ' in an area with a trip in the next 3 weeks</span>' : '') + '</a>';
+    if (open) {
+      h += '<div class="wq-faint" style="margin:4px 0">Trip drop-ins need a yes to the heads-up email, so these stores can\'t be picked until they have one. Biggest first.</div>';
+      h += '<table class="wq-trip-tbl"><tr><th>Store</th><th>City</th><th>Area</th><th>Store sales/mo</th><th>Trip</th><th></th></tr>';
+      list.forEach(function (x) {
+        h += '<tr><td><a onclick="WorkQueue.openAccount(\'' + jsq(x.name) + '\')">' + esc(x.name) + '</a> <span class="wq-faint">' + esc(x.lic) + '</span></td>'
+          + '<td>' + esc(titleCase(x.city)) + '</td><td>' + esc(x.region) + '</td><td>' + money(x.sales) + '</td>'
+          + '<td>' + (x.trip ? '<span class="wq-trip-warn">' + esc(x.trip) + '</span>' : '') + '</td>'
+          + '<td><a onclick="WorkQueue.addContact(\'' + jsq(x.name) + '\')">+ Contact</a>' + (x.bouncedOnly ? ' <span class="wq-faint">(email on file bounced)</span>' : '') + '</td></tr>';
+      });
+      h += '</table>';
+    }
+    return h + '</div>';
+  }
+  function toggleMissing() { ui.open['missing'] = !ui.open['missing']; render(); }
+
   function isoDay(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
   function toggleTrip(id) { ui.open['trip:' + id] = !ui.open['trip:' + id]; render(); }
@@ -1173,6 +1234,7 @@
       var el = document.querySelector('.wq-search'); if (el) { el.focus(); el.setSelectionRange(v.length, v.length); }
     },
     reload: function () { loadLog(true); render(); },
+    toggleMissing: toggleMissing,
     openAccount: function (name) { if (typeof openAccount === 'function') openAccount(name); },
     done: done, save: save, closeModal: closeModal,
     addContact: function (name) { if (typeof openContactModalForAccount === 'function') openContactModalForAccount(name); },
