@@ -188,7 +188,25 @@ class Cultivera {
     await search.fill('');
     await search.type(strain, { delay: 20 });
     const row = p.locator('.no-product-row').filter({ has: p.locator('.no-product-name', { hasText: new RegExp('^\\s*' + esc(product) + '\\s*$') }) });
-    try { await row.first().waitFor({ timeout: 15000 }); } catch (e) { throw new Error('Not available in Cultivera: ' + product); }
+    // Results come one page at a time (a strain can have 20+ products): look on each page.
+    await p.locator('.no-product-row').first().waitFor({ timeout: 15000 }).catch(() => {});
+    await sleep(800);
+    let found = await row.count() > 0;
+    for (let pg = 0; !found && pg < 15; pg++) {
+      const next = p.locator('button, a').filter({ hasText: /^\s*Next\b/ }).first();
+      if (!(await next.count()) || !(await next.isVisible()) || await next.isDisabled().catch(() => false) ||
+          /disabled/.test((await next.getAttribute('class')) || '')) break;
+      const before = (await p.locator('.no-product-name').allInnerTexts()).join('|');
+      await next.click();
+      await p.waitForFunction(b => [...document.querySelectorAll('.no-product-name')].map(e => e.innerText).join('|') !== b, before, { timeout: 10000 }).catch(() => {});
+      await sleep(500);
+      if ((await p.locator('.no-product-name').allInnerTexts()).join('|') === before) break;   // last page
+      found = await row.count() > 0;
+    }
+    if (!found) {
+      log('  search "' + strain + '" showed: ' + (await p.locator('.no-product-name').allInnerTexts()).join(' / '));
+      throw new Error('Not available in Cultivera: ' + product);
+    }
     await row.first().locator('input.no-qty-input').fill('1');
     await row.first().locator('button.no-add-btn').click();
     await row.first().locator('text=In cart').waitFor({ timeout: 10000 }).catch(() => sleep(1500));
