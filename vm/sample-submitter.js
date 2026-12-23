@@ -200,16 +200,21 @@ class Cultivera {
     const p = this.page;
     const strain = String(product).split(' - ').pop().trim();
     const search = p.locator('input[ng-model="vm.searchText"]');
-    await search.fill('');
-    await search.type(strain, { delay: 20 });
+    // Cultivera re-runs the search ~300 ms after typing and swaps the list: set the whole text
+    // at once, then wait until every listed product belongs to this strain before touching a row.
+    if ((await search.inputValue()).trim() !== strain) {
+      await search.fill(strain);
+      await p.waitForFunction(s => {
+        const n = [...document.querySelectorAll('.no-product-name')].map(e => e.innerText.toLowerCase());
+        return n.length > 0 && n.every(t => t.includes(s));
+      }, strain.toLowerCase(), { timeout: 15000 }).catch(() => {});
+      await sleep(1000);
+    }
     // The name cell can carry a tag on a second line ("Bought this week"): match the first line only.
     const rows = p.locator('.no-product-row');
     const idx = async () => (await p.locator('.no-product-name').allInnerTexts()).findIndex(t => t.split('\n')[0].trim() === product);
-    const row = { count: async () => ((await idx()) >= 0 ? 1 : 0), first: () => rows.nth(0) };
-    // Results come one page at a time (a strain can have 20+ products): look on each page.
-    await p.locator('.no-product-row').first().waitFor({ timeout: 15000 }).catch(() => {});
-    await sleep(800);
-    let found = await row.count() > 0;
+    let found = (await idx()) >= 0;
+    // Results come one page at a time: look on each page.
     for (let pg = 0; !found && pg < 15; pg++) {
       const next = p.locator('button, a').filter({ hasText: /^\s*Next\b/ }).first();
       if (!(await next.count()) || !(await next.isVisible()) || await next.isDisabled().catch(() => false) ||
@@ -219,16 +224,24 @@ class Cultivera {
       await p.waitForFunction(b => [...document.querySelectorAll('.no-product-name')].map(e => e.innerText).join('|') !== b, before, { timeout: 10000 }).catch(() => {});
       await sleep(500);
       if ((await p.locator('.no-product-name').allInnerTexts()).join('|') === before) break;   // last page
-      found = await row.count() > 0;
+      found = (await idx()) >= 0;
     }
     if (!found) {
       log('  search "' + strain + '" showed: ' + (await p.locator('.no-product-name').allInnerTexts()).join(' / '));
       throw new Error('Not available in Cultivera: ' + product);
     }
-    const hit = rows.nth(await idx());
-    await hit.locator('input.no-qty-input').fill('1');
-    await hit.locator('button.no-add-btn').click();
-    await hit.locator('text=In cart').waitFor({ timeout: 10000 }).catch(() => sleep(1500));
+    const inCart = () => p.waitForFunction(prod => {
+      const r = [...document.querySelectorAll('.no-product-row')].find(x => (x.querySelector('.no-product-name') || {}).innerText.split('\n')[0].trim() === prod);
+      return r && /In cart/i.test(r.innerText);
+    }, product, { timeout: 8000 }).then(() => true, () => false);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const hit = rows.nth(await idx());   // re-find the row each time: the list may have re-rendered
+      await hit.locator('input.no-qty-input').fill('1');
+      await hit.locator('button.no-add-btn').click();
+      if (await inCart()) return;
+      await sleep(1500);
+    }
+    throw new Error('Could not add ' + product + ' to the cart (no "In cart" mark after 2 tries)');
   }
 
   // Full view: select every line, Mark Trade Samples, check the cart is exactly the pack.
@@ -237,7 +250,7 @@ class Cultivera {
     await p.locator('button.cvs-opt:has-text("Full view")').click();
     await p.waitForURL(/#\/cart\/\d+/, { timeout: 20000 });
     const items = p.locator('input[ng-model="i.selected"]');
-    await items.first().waitFor({ timeout: 20000 });
+    await items.first().waitFor({ timeout: 20000 }).catch(() => { throw new Error('Full view showed no cart lines'); });
     const n = await items.count();
     for (let i = 0; i < n; i++) if (!(await items.nth(i).isChecked())) await items.nth(i).check();
     await p.locator('button[ng-click="vm.markSamples(1)"]').click();
