@@ -173,8 +173,10 @@
       });
       st.plainSubjects = map;
     }).catch(function () { /* tab is optional */ });
+    // Trip planner output (apps-script/TripPlanner.gs writes this tab every hour)
+    var pTrips = fetchTab('Trip Plan').then(function (rows) { st.trips = rows; }).catch(function () { st.trips = []; });
     R.load(); R.onReady(render);
-    Promise.all([pLog, pPlain]).then(function () { st.logLoading = false; render(); });
+    Promise.all([pLog, pPlain, pTrips]).then(function () { st.logLoading = false; render(); });
   }
 
   // ── build the queue ──────────────────────────────────────────────────
@@ -444,6 +446,7 @@
     var h = '';
     if (st.logError) h += '<div class="wq-warn">' + esc(st.logError) + '. Visits, maintenance and calls may show as due when they aren\'t.</div>';
     h += planBanner(live, route, next);
+    h += tripsPanel();
 
     // Kind chips
     h += '<div class="wq-bar"><div class="wq-chips">';
@@ -499,6 +502,45 @@
   }
 
   function wkDate(d, plus) { var x = new Date(d.getTime() + (plus || 0) * dayMs()); return x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+  // ── upcoming trips (trade-sample packs + drop-ins) ──────────────────
+  function tripsPanel() {
+    var rows = (st.trips || []).filter(function (r) { return r['Trip'] && r['Date'] >= isoDay(todayMid()); });
+    if (!rows.length) return '';
+    var trips = {}, order = [];
+    rows.forEach(function (r) { if (!trips[r['Trip']]) { trips[r['Trip']] = []; order.push(r['Trip']); } trips[r['Trip']].push(r); });
+    var h = '<div class="wq-trips"><div class="wq-trips-head">Upcoming trips · trade samples</div>';
+    order.forEach(function (id) {
+      var tr = trips[id], dep = parseD(tr[0]['Departure']);
+      var meetings = tr.filter(function (r) { return r['Type'] === 'Meeting'; });
+      var drops = tr.filter(function (r) { return r['Type'] === 'Drop-in'; });
+      var yes = drops.filter(function (r) { return r['Status'] === 'Yes' || /^(yes|add)/i.test(r['Override'] || ''); }).length;
+      var check = tr.filter(function (r) { return /check|not matched/i.test(r['Status']); }).length;
+      var frozen = tr.some(function (r) { return r['Frozen']; });
+      var sentOut = drops.some(function (r) { return /^(heads-up sent|yes|no|replied)/i.test(r['Status']); });
+      var stage = frozen ? 'Set · pick list sent' : (drops.some(function (r) { return r['Heads-up draft']; }) ? (sentOut ? 'Heads-up sent' : 'Heads-up in your drafts') + ' · samples set ' + fmtDate(addDays(dep, -7))
+        : 'Heads-up drafts ' + fmtDate(addDays(dep, -12)) + ' · samples set ' + fmtDate(addDays(dep, -7)));
+      var open = ui.open['trip:' + id];
+      h += '<div class="wq-trip"><a class="wq-trip-sum" onclick="WorkQueue.toggleTrip(\'' + jsq(id) + '\')">' + (open ? '▾ ' : '▸ ')
+        + '<b>' + esc(id) + '</b> · ' + meetings.length + ' meetings · ' + drops.length + ' drop-ins (' + yes + ' yes) · ' + esc(stage)
+        + (check ? ' · <span class="wq-trip-warn">' + check + ' to check</span>' : '') + '</a>';
+      if (open) {
+        h += '<table class="wq-trip-tbl"><tr><th>Day</th><th>Time</th><th>Store</th><th>Type</th><th>Status</th><th>Extra drive</th><th>Notes</th></tr>';
+        tr.forEach(function (r) {
+          h += '<tr' + (/^(no|dropped)/i.test(r['Status']) || /^(no|skip)/i.test(r['Override'] || '') ? ' class="wq-trip-off"' : '') + '><td>' + esc(fmtDate(parseD(r['Date']))) + '</td><td>' + esc(r['Time']) + '</td>'
+            + '<td><a onclick="WorkQueue.openAccount(\'' + jsq(r['Store']) + '\')">' + esc(r['Store']) + '</a>' + (r['License #'] ? ' <span class="wq-faint">' + esc(r['License #']) + '</span>' : '') + '</td>'
+            + '<td>' + esc(r['Type']) + '</td><td>' + esc(r['Override'] ? r['Status'] + ' · override: ' + r['Override'] : r['Status']) + '</td>'
+            + '<td>' + (r['Extra drive (min)'] !== '' ? esc(r['Extra drive (min)']) + ' min' : '') + '</td><td class="wq-faint">' + esc(r['Notes']) + '</td></tr>';
+        });
+        h += '</table><div class="wq-faint" style="margin:6px 0 4px">To change a stop, type Yes, No, Skip, Add, or "lic 123456" (to pin a meeting to the right store) in the Override column of the Trip Plan tab on CRM Master. The planner rereads it every hour.</div>';
+      }
+      h += '</div>';
+    });
+    return h + '</div>';
+  }
+  function isoDay(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function addDays(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function toggleTrip(id) { ui.open['trip:' + id] = !ui.open['trip:' + id]; render(); }
+
   function planBanner(live, route, next) {
     if (!live) {
       var start = R.PLAN.start;
@@ -1123,7 +1165,7 @@
   })();
 
   // ── public API ───────────────────────────────────────────────────────
-  window.WorkQueue = {
+  window.WorkQueue = { toggleTrip: toggleTrip,
     render: render,
     set: function (group, val) { ui[group] = val; render(); },
     search: function (v) {
