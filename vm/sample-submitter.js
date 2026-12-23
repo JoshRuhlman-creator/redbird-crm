@@ -202,7 +202,10 @@ class Cultivera {
     const search = p.locator('input[ng-model="vm.searchText"]');
     await search.fill('');
     await search.type(strain, { delay: 20 });
-    const row = p.locator('.no-product-row').filter({ has: p.locator('.no-product-name', { hasText: new RegExp('^\\s*' + esc(product) + '\\s*$') }) });
+    // The name cell can carry a tag on a second line ("Bought this week"): match the first line only.
+    const rows = p.locator('.no-product-row');
+    const idx = async () => (await p.locator('.no-product-name').allInnerTexts()).findIndex(t => t.split('\n')[0].trim() === product);
+    const row = { count: async () => ((await idx()) >= 0 ? 1 : 0), first: () => rows.nth(0) };
     // Results come one page at a time (a strain can have 20+ products): look on each page.
     await p.locator('.no-product-row').first().waitFor({ timeout: 15000 }).catch(() => {});
     await sleep(800);
@@ -222,9 +225,10 @@ class Cultivera {
       log('  search "' + strain + '" showed: ' + (await p.locator('.no-product-name').allInnerTexts()).join(' / '));
       throw new Error('Not available in Cultivera: ' + product);
     }
-    await row.first().locator('input.no-qty-input').fill('1');
-    await row.first().locator('button.no-add-btn').click();
-    await row.first().locator('text=In cart').waitFor({ timeout: 10000 }).catch(() => sleep(1500));
+    const hit = rows.nth(await idx());
+    await hit.locator('input.no-qty-input').fill('1');
+    await hit.locator('button.no-add-btn').click();
+    await hit.locator('text=In cart').waitFor({ timeout: 10000 }).catch(() => sleep(1500));
   }
 
   // Full view: select every line, Mark Trade Samples, check the cart is exactly the pack.
