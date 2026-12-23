@@ -791,7 +791,8 @@ var SAMPLE_ORDERS_COLS = ['Created', 'Store', 'License #', 'Trigger order', 'Rel
 function runSampleReorders(ctx) {
   var today = ctx.today;
   var sh = ctx.ss.getSheetByName(SAMPLE_ORDERS_TAB);
-  if (!sh) { sh = ctx.ss.insertSheet(SAMPLE_ORDERS_TAB); sh.appendRow(SAMPLE_ORDERS_COLS); sh.setFrozenRows(1); }
+  if (!sh) sh = ctx.ss.insertSheet(SAMPLE_ORDERS_TAB);
+  if (sh.getLastRow() === 0) { sh.appendRow(SAMPLE_ORDERS_COLS); sh.setFrozenRows(1); }
   var done = {};
   _tpReadTab(ctx.ss, SAMPLE_ORDERS_TAB).forEach(function (r) { done[r['License #'] + '|' + r['Trigger order']] = true; });
 
