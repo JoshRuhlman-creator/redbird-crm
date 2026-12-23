@@ -12,13 +12,14 @@
 //                  and are under the 120-unit quarterly trade-sample cap.
 //  3. Heads-up   — TRIP.headsUpDays before departure: one plain email draft per
 //                  trip day lands in the CRM draft hopper for Josh to send.
-//                  ("I'll be in Tacoma Tue 1/5 with fresh pre-roll samples. Want a set?")
+//                  ("I'll be in Tacoma Tue 1/5 with fresh samples. Want a set?")
 //  4. Replies    — the inbox logger writes store replies to Activity_Log; a reply
 //                  to the heads-up marks the drop-in Yes / No / Check reply.
 //                  Only Yes (or "Yes" typed in the Override column) gets samples.
-//  5. Freeze     — TRIP.freezeDays before departure: picks the 2 freshest strains
-//                  that have both pack sizes in stock, writes the floor pick list
-//                  and the Cultivera trade-sample order rows, and emails Josh.
+//  5. Freeze     — TRIP.freezeDays before departure: picks the freshest pack
+//                  (2 pre-roll strains in both sizes + 2 strains of 3.5g flower),
+//                  writes the floor pick list (the Cultivera cart rows the server
+//                  job builds), and emails Josh.
 //  6. Log        — on each stop's day the samples are logged to the store's
 //                  activity (type "sample"), unless the stop is marked Skipped.
 //
@@ -43,7 +44,11 @@ var TRIP = {
   driver:          'Josh Ruhlman',
   vehicle:         'Ford Edge',
   strains:         2,
-  packSizes:       ['1g Preroll', '2pk (.5g each)'],   // one unit of each size per strain
+  packSizes:       ['1g Preroll', '2pk (.5g each)'],   // one unit of each size per pre-roll strain
+  flowerStrains:   2,                                   // plus one 3.5g of each of 2 flower strains
+  flowerSize:      '3.5g Flower',
+  flowerProduct:   /^03\.5 Gram - Flower - /i,          // Cultivera product names, e.g. "03.5 Gram - Flower - Grape Cake"
+  transporter:     'Terpene Transit',                  // 20-day sample orders (trips go in the Ford Edge)
   quarterCap:      120,    // WAC 314-55-096: trade-sample units per retail business per calendar quarter
   sellableRooms:   ['9. Packaged Inventory', '8. Label Ready'],
   notifyEmail:     'josh.ruhlman@redbird-cannabis.com',
@@ -255,7 +260,7 @@ function _tpPlanTrip(ctx, trip, prev, opts) {
       row['Address'] = s.addr || '';
       row['License #'] = lic;
       row['Quarter units'] = lic ? (ctx.samplesQtr[lic] || 0) : '';
-      row['Pack'] = TRIP.strains * TRIP.packSizes.length + ' units (' + TRIP.strains + ' strains × ' + TRIP.packSizes.join(' + ') + ')';
+      row['Pack'] = _tpPackText();
       row['Heads-up draft'] = p['Heads-up draft'] || '';
       row['Status'] = s.kind === 'Meeting' ? 'Meeting' : (p['Status'] || (row['Heads-up draft'] ? 'Heads-up drafted' : 'Proposed'));
       if (s.kind === 'Meeting' && !s.acct) row['Status'] = 'Meeting · store not matched';
@@ -286,7 +291,7 @@ function _tpPickDrops(ctx, day, firstDay, meetings, used) {
   var cands = ctx.accounts.filter(function (a) {
     if (!a.addr || used[_tpKey(a, a.name)] || used['addr:' + a.addr.toLowerCase()]) return false;
     if (!_tpStoreContacts(ctx, a.name).length) return false;                       // no good email = no way to get a yes
-    if (a.license && (ctx.samplesQtr[a.license] || 0) + TRIP.strains * TRIP.packSizes.length > TRIP.quarterCap) return false;
+    if (a.license && (ctx.samplesQtr[a.license] || 0) + _tpPackUnits() > TRIP.quarterCap) return false;
     var pt = _tpPoint(ctx, a.addr); if (!pt) return false;
     a._km = Math.min.apply(null, mPts.map(function (q) { return _tpKm(pt, q); }));
     return a._km <= TRIP.searchKm;
@@ -334,7 +339,7 @@ function _tpPickDrops(ctx, day, firstDay, meetings, used) {
 
 // ── heads-up drafts (CRM hopper, never sent from here) ──────────────────────
 function _tpHeadsUpSubject(ctx, day, city) {
-  return "I'll be in " + city + ' ' + Utilities.formatDate(day.date, ctx.tz, 'EEE M/d') + ' with fresh pre-roll samples';
+  return "I'll be in " + city + ' ' + Utilities.formatDate(day.date, ctx.tz, 'EEE M/d') + ' with fresh samples';
 }
 function _tpHeadsUpDraft(ctx, trip, day, dayRows) {
   var cities = {};
@@ -343,7 +348,7 @@ function _tpHeadsUpDraft(ctx, trip, day, dayRows) {
   var subject = _tpHeadsUpSubject(ctx, day, city);
   var when = Utilities.formatDate(day.date, ctx.tz, 'EEEE, MMMM d');
   var body = 'Hi {name},\n\n' +
-    "I'll be visiting stores around " + city + ' on ' + when + ' and will have trade samples of our two freshest pre-roll strains with me: a 1g single and a .5g 2pk of each.\n\n' +
+    "I'll be visiting stores around " + city + ' on ' + when + ' and will have trade samples of our freshest product with me: a 1g pre-roll and a .5g 2pk of two strains, plus an eighth (3.5g) of two flower strains.\n\n' +
     'Would you like me to drop a set off at {account} that day? Just reply yes and I\'ll bring them by. If someone else at the store should get them, let me know who.\n\n' +
     'Thanks,\nJosh Ruhlman\nRedbird Cannabis';
   var recipients = [];
@@ -363,9 +368,9 @@ function _tpUpdateReplies(ctx, rows) {
     if (r['Type'] !== 'Drop-in' || !r['Heads-up draft'] || r['Frozen']) return;
     var store = String(r['Store']).toLowerCase();
     var replies = ctx.log.filter(function (e) {
-      return e.account === store && /^email received from/i.test(e.notes) && /with fresh pre-roll samples/i.test(e.notes);
+      return e.account === store && /^email received from/i.test(e.notes) && /with fresh (pre-roll )?samples/i.test(e.notes);
     });
-    var sent = ctx.log.some(function (e) { return e.account === store && /with fresh pre-roll samples/i.test(e.notes) && !/^email received from/i.test(e.notes); });
+    var sent = ctx.log.some(function (e) { return e.account === store && /with fresh (pre-roll )?samples/i.test(e.notes) && !/^email received from/i.test(e.notes); });
     if (!replies.length) { r['Status'] = sent ? 'Heads-up sent · no reply' : 'Heads-up drafted'; return; }
     var text = replies.map(function (e) { return (e.notes.match(/"([\s\S]*)"/) || [])[1] || ''; }).join(' ');
     r['Status'] = NO.test(text) ? 'No' : YES.test(text) ? 'Yes' : 'Replied · check';
@@ -388,7 +393,7 @@ function _tpFreezeDue(ctx, rows) {
     var dep = _tpParseDay(tr[0]['Departure']);
     if (!dep || ctx.today < _tpAddDays(dep, -TRIP.freezeDays)) return;
     var stops = tr.filter(_tpGetsSamples);
-    var picks = _tpPickStrains(ctx, stops.length);
+    var pack = _tpPickPack(ctx, stops.length);
     var stamp = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd HH:mm');
     tr.forEach(function (r) {
       r['Frozen'] = stamp;
@@ -396,8 +401,8 @@ function _tpFreezeDue(ctx, rows) {
         r['Status'] = r['Status'] === 'No' ? 'No' : 'Dropped · no yes by cutoff';
       }
     });
-    _tpWritePickList(ctx, id, stops, picks);
-    _tpEmailPickList(ctx, id, stops, picks, tr);
+    _tpWritePickList(ctx, id, stops, pack);
+    _tpEmailPickList(ctx, id, stops, pack, tr);
   });
 }
 
@@ -430,37 +435,85 @@ function _tpPickStrains(ctx, needEach) {
   return ok.slice(0, TRIP.strains);
 }
 
-function _tpWritePickList(ctx, tripId, stops, picks) {
-  var sh = ctx.ss.getSheetByName(TRIP_PICK_TAB) || ctx.ss.insertSheet(TRIP_PICK_TAB);
-  var cols = ['Trip', 'Stop date', 'Stop', 'Store', 'License #', 'Strain', 'Size', 'Product', 'Barcode', 'Units', 'Harvest week', 'Driver', 'Vehicle', 'Cultivera'];
-  if (sh.getLastRow() === 0) sh.appendRow(cols);
-  var out = [];
-  stops.forEach(function (r) {
-    picks.forEach(function (p) {
-      TRIP.packSizes.forEach(function (size) {
-        var lot = p.lots[size];
-        out.push([tripId, r['Date'], r['Stop'], r['Store'], r['License #'], p.strain, size, lot.product, lot.barcode, 1,
-          p.harvest ? Utilities.formatDate(p.harvest, ctx.tz, 'yyyy-MM-dd') : '', TRIP.driver, TRIP.vehicle, 'Not drafted']);
-      });
+// ── the sample pack ─────────────────────────────────────────────────────────
+// One pack = 1 unit of each pre-roll size for TRIP.strains strains, plus one
+// 3.5g of each of TRIP.flowerStrains flower strains (6 units).
+function _tpPackUnits() { return TRIP.strains * TRIP.packSizes.length + TRIP.flowerStrains; }
+function _tpPackText() {
+  return _tpPackUnits() + ' units (' + TRIP.strains + ' strains × ' + TRIP.packSizes.join(' + ') + '; ' +
+    TRIP.flowerStrains + ' strains × ' + TRIP.flowerSize + ')';
+}
+// The pack for needEach stores, as one line per product (the Cultivera cart lines).
+function _tpPickPack(ctx, needEach) {
+  var joints = _tpPickStrains(ctx, needEach);
+  var flower = _tpPickFlower(ctx, needEach, joints);
+  var lines = [];
+  joints.forEach(function (p) {
+    TRIP.packSizes.forEach(function (size) {
+      var lot = p.lots[size];
+      lines.push({ strain: p.strain, size: size, product: lot.product, barcode: lot.barcode, batch: lot.batch, units: lot.units, harvest: p.harvest });
     });
   });
-  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, cols.length).setValues(out);
+  flower.forEach(function (f) {
+    lines.push({ strain: f.strain, size: TRIP.flowerSize, product: f.product, barcode: f.barcode, batch: f.batch, units: f.units, harvest: f.harvest });
+  });
+  return { joints: joints, flower: flower, lines: lines, short: joints.length < TRIP.strains || flower.length < TRIP.flowerStrains };
+}
+// Freshest 3.5g flower: newest packaged batch with enough units for every store.
+// On a tie, a strain that is also in the pre-roll picks goes first, then the bigger lot.
+function _tpPickFlower(ctx, needEach, joints) {
+  var harvest = _tpHarvestDates(), same = {}, best = {};
+  joints.forEach(function (p) { same[p.key] = 1; });
+  _tpReadTab(ctx.ss, 'Inventory').forEach(function (r) {
+    var product = String(r['Product'] || '').trim();
+    if (!TRIP.flowerProduct.test(product) || TRIP.sellableRooms.indexOf(String(r['Room']).trim()) < 0) return;
+    var units = parseInt(String(r['Units For Sale']).replace(/,/g, ''), 10) || 0;
+    if (units < needEach) return;
+    var strain = product.replace(TRIP.flowerProduct, '').trim(), key = _tpStrainKey(strain);
+    var batch = new Date(String(r['Batch Date']).split(' ')[0]);
+    var cur = best[key];
+    if (!cur || batch > cur.batch || (batch.getTime() === cur.batch.getTime() && units > cur.units)) {
+      best[key] = { strain: strain, key: key, product: product, barcode: r['Barcode'], units: units, batch: batch, harvest: harvest[key] || null };
+    }
+  });
+  return Object.keys(best).map(function (k) { return best[k]; }).sort(function (a, b) {
+    var d = b.batch - a.batch; if (d) return d;
+    var t = (same[b.key] ? 1 : 0) - (same[a.key] ? 1 : 0); if (t) return t;
+    return b.units - a.units;
+  }).slice(0, TRIP.flowerStrains);
 }
 
-function _tpEmailPickList(ctx, tripId, stops, picks, tripRows) {
+var TRIP_PICK_COLS = ['Trip', 'Stop date', 'Stop', 'Store', 'License #', 'Strain', 'Size', 'Product', 'Barcode', 'Units',
+  'Harvest week', 'Driver', 'Vehicle', 'Cultivera', 'Cultivera cart #', 'Notes'];
+// "Cultivera" = To draft → the server job builds a trade-sample cart for the stop
+// (a draft: Josh reviews and submits it), then writes "Cart drafted" + the cart #.
+function _tpWritePickList(ctx, tripId, stops, pack) {
+  var sh = ctx.ss.getSheetByName(TRIP_PICK_TAB) || ctx.ss.insertSheet(TRIP_PICK_TAB);
+  if (sh.getLastRow() === 0) { sh.appendRow(TRIP_PICK_COLS); sh.setFrozenRows(1); }
+  var out = [];
+  stops.forEach(function (r) {
+    pack.lines.forEach(function (l) {
+      out.push([tripId, r['Date'], r['Stop'], r['Store'], r['License #'], l.strain, l.size, l.product, l.barcode, 1,
+        l.harvest ? Utilities.formatDate(l.harvest, ctx.tz, 'yyyy-MM-dd') : '', TRIP.driver, TRIP.vehicle,
+        r['License #'] ? 'To draft' : 'No license on file', '', '']);
+    });
+  });
+  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, TRIP_PICK_COLS.length).setValues(out);
+}
+
+function _tpEmailPickList(ctx, tripId, stops, pack, tripRows) {
   var lines = [];
-  lines.push('Trip ' + tripId + ' is set. ' + stops.length + ' stores get trade samples.');
+  lines.push('Trip ' + tripId + ' is set. ' + stops.length + ' stores get trade samples (' + _tpPackText() + ' each).');
   lines.push('');
-  if (picks.length < TRIP.strains) lines.push('WARNING: only ' + picks.length + ' strain(s) have both pack sizes in stock for every stop.');
-  lines.push('STRAINS');
-  picks.forEach(function (p) {
-    lines.push('- ' + p.strain + ': ' + TRIP.packSizes.map(function (s) {
-      return s + ' lot ' + p.lots[s].barcode + ' (made ' + Utilities.formatDate(p.lots[s].batch, ctx.tz, 'M/d') + ', ' + p.lots[s].units + ' on hand)';
-    }).join('; '));
+  if (pack.joints.length < TRIP.strains) lines.push('WARNING: only ' + pack.joints.length + ' pre-roll strain(s) have both sizes in stock for every stop.');
+  if (pack.flower.length < TRIP.flowerStrains) lines.push('WARNING: only ' + pack.flower.length + ' flower strain(s) have enough 3.5g in stock for every stop.');
+  lines.push('PRODUCT');
+  pack.lines.forEach(function (l) {
+    lines.push('- ' + l.product + ' · lot ' + l.barcode + ' (made ' + Utilities.formatDate(l.batch, ctx.tz, 'M/d') + ', ' + l.units + ' on hand) · pull ' + stops.length);
   });
   lines.push('');
-  lines.push('PULL AND LABEL "TRADE SAMPLE – NOT FOR RESALE OR DONATION"');
-  TRIP.packSizes.forEach(function (s) { picks.forEach(function (p) { lines.push('- ' + p.strain + ' ' + s + ': ' + stops.length + ' units'); }); });
+  lines.push('Label every unit "TRADE SAMPLE – NOT FOR RESALE OR DONATION".');
+  lines.push('The server job builds one trade-sample cart per stop in Cultivera; review and submit each one.');
   lines.push('');
   lines.push('STOPS');
   stops.forEach(function (r) { lines.push('- ' + r['Date'] + ' ' + r['Time'] + ' · ' + r['Store'] + ' (' + r['Type'] + ')' + (r['License #'] ? ' · lic ' + r['License #'] : ' · NO LICENSE ON FILE')); });
@@ -496,7 +549,7 @@ function _tpLogDelivered(ctx, rows) {
     if (!day || ctx.today < day) return;
     var items = pick[r['Trip'] + '|' + (r['License #'] || String(r['Store']).toLowerCase())] || [];
     sheet.appendRow([Utilities.formatDate(now, ctx.tz, 'yyyy-MM-dd H:mm:ss'), r['Store'], 'sample',
-      'Trade samples ' + (r['Type'] === 'Meeting' ? 'at meeting' : 'drop-in') + ': ' + (items.join(', ') || 'pre-rolls') + ' · trip ' + r['Trip'],
+      'Trade samples ' + (r['Type'] === 'Meeting' ? 'at meeting' : 'drop-in') + ': ' + (items.join(', ') || _tpPackText()) + ' · trip ' + r['Trip'],
       'Trip planner', r['Date']]);
     r['Logged'] = Utilities.formatDate(now, ctx.tz, 'yyyy-MM-dd');
   });
@@ -716,11 +769,13 @@ function _tpTimeOn(day, hhmm) {
 // A store gets one trade-sample order when its newest paid (non-sample) order
 // is Invoiced, was released 20+ days ago, nothing newer is in the system, and
 // the store has a sample protocol on file (Work Queue → Maintenance). The order
-// carries the trip pack (2 freshest strains, a 1g single + .5g 2pk of each) and
-// an estimated delivery date; it is SUBMITTED in Cultivera but not manifested.
+// carries the trip pack (2 pre-roll strains in both sizes + 3.5g of 2 flower
+// strains) and an estimated delivery date; it is SUBMITTED in Cultivera but not
+// manifested. Delivery: TRIP.transporter (Terpene Transit).
 //
-// Writes rows to the "Sample Orders" tab with Status "To submit". The Cultivera
-// submitter fills in the Cultivera order # and sets Status "Submitted".
+// Writes rows to the "Sample Orders" tab with Status "To submit". The server job
+// (vm/sample-submitter.js) submits them, fills in the Cultivera order # and sets
+// Status "Submitted".
 // Only orders released within the last SAMPLE_REORDER.lookbackDays count.
 // ══════════════════════════════════════════════════════════════════════════════
 var SAMPLE_REORDER = {
@@ -731,7 +786,7 @@ var SAMPLE_REORDER = {
 };
 var SAMPLE_ORDERS_TAB = 'Sample Orders';
 var SAMPLE_ORDERS_COLS = ['Created', 'Store', 'License #', 'Trigger order', 'Released', 'Days since', 'Sample protocol',
-  'Strain', 'Size', 'Product', 'Barcode', 'Units', 'Estimated delivery', 'Status', 'Cultivera order #', 'Notes'];
+  'Strain', 'Size', 'Product', 'Barcode', 'Units', 'Estimated delivery', 'Transporter', 'Status', 'Cultivera order #', 'Notes'];
 
 function runSampleReorders(ctx) {
   var today = ctx.today;
@@ -775,27 +830,30 @@ function runSampleReorders(ctx) {
     var name = acct ? acct.name : String(o.client || '');
     var proto = protocol[name.toLowerCase()] || protocol[String(o.client || '').toLowerCase()];
     if (!proto || SAMPLE_REORDER.refuse.test(proto)) return;
-    if ((ctx.samplesQtr[lic] || 0) + TRIP.strains * TRIP.packSizes.length > TRIP.quarterCap) return;
+    if ((ctx.samplesQtr[lic] || 0) + _tpPackUnits() > TRIP.quarterCap) return;
     due.push({ o: o, name: name, age: age, proto: proto });
   });
   if (!due.length) return 0;
 
-  var picks = _tpPickStrains(ctx, due.length);
-  if (picks.length < TRIP.strains) {
-    MailApp.sendEmail(TRIP.notifyEmail, 'Sample orders waiting: not enough pre-roll stock',
-      due.length + ' stores are due a 20-day sample order, but only ' + picks.length + ' strain(s) have both pack sizes in stock for all of them. They will be made as soon as stock allows.');
+  var pack = _tpPickPack(ctx, due.length);
+  if (pack.short) {
+    var key = 'tpShortMail' + Utilities.formatDate(today, ctx.tz, 'yyyyMMdd');   // once a day, not every hour
+    var props = PropertiesService.getScriptProperties();
+    if (!props.getProperty(key)) {
+      props.setProperty(key, '1');
+      MailApp.sendEmail(TRIP.notifyEmail, 'Sample orders waiting: not enough stock',
+        due.length + ' stores are due a 20-day sample order (' + _tpPackText() + ' each), but only ' + pack.joints.length +
+        ' pre-roll strain(s) and ' + pack.flower.length + ' flower strain(s) have enough in stock for all of them. They will be made as soon as stock allows.');
+    }
     return 0;
   }
   var est = Utilities.formatDate(_tpAddDays(today, SAMPLE_REORDER.leadDays), ctx.tz, 'yyyy-MM-dd');
   var stamp = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd HH:mm');
   var out = [];
   due.forEach(function (d) {
-    picks.forEach(function (p) {
-      TRIP.packSizes.forEach(function (size) {
-        var lot = p.lots[size];
-        out.push([stamp, d.name, d.o.lic, d.o.id, Utilities.formatDate(d.o.released, ctx.tz, 'yyyy-MM-dd'), d.age, d.proto,
-          p.strain, size, lot.product, lot.barcode, 1, est, 'To submit', '', '']);
-      });
+    pack.lines.forEach(function (l) {
+      out.push([stamp, d.name, d.o.lic, d.o.id, Utilities.formatDate(d.o.released, ctx.tz, 'yyyy-MM-dd'), d.age, d.proto,
+        l.strain, l.size, l.product, l.barcode, 1, est, TRIP.transporter, 'To submit', '', '']);
     });
   });
   sh.getRange(sh.getLastRow() + 1, 1, out.length, SAMPLE_ORDERS_COLS.length).setValues(out);
