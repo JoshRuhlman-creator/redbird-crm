@@ -322,10 +322,20 @@ class Cultivera {
     await p.waitForURL(/#\/order\/\d+\/\d+/, { timeout: 45000 });
     const m = p.url().match(/#\/order\/(\d+)\/(\d+)/);
     const orderNo = m[2], fid = m[1];
-    // The date entered on the review page doesn't always stick: set it again on the order.
-    await p.locator('input[placeholder="Est. Delivery Date"]').first().waitFor({ timeout: 20000 });
-    let estOk = (await p.locator('input[placeholder="Est. Delivery Date"]').first().inputValue()).startsWith(cultiveraDate(est).slice(0, 10));
-    if (!estOk) estOk = await this.setEstDate(est, 'button:has-text("Save date")');
+    // Check the date stuck. On the order page the box is k-ng-model "vm.order.EstimateDeliveryDate"
+    // (placeholder "Estimate"); the review page calls it "Est. Delivery Date". Never fail the job here:
+    // the order exists, so a date problem is only noted.
+    let estOk = false;
+    try {
+      const box = p.locator('input[k-ng-model="vm.order.EstimateDeliveryDate"], input[placeholder="Estimate"], input[placeholder="Est. Delivery Date"]').first();
+      await box.waitFor({ state: 'attached', timeout: 20000 });
+      estOk = (await box.inputValue()).startsWith(cultiveraDate(est).slice(0, 10));
+      if (!estOk) {
+        await box.click({ clickCount: 3 }); await box.fill(cultiveraDate(est)); await box.press('Tab');
+        await p.locator('button:has-text("Save date")').first().click(); await sleep(2000);
+        estOk = (await box.inputValue()).startsWith(cultiveraDate(est).slice(0, 10));
+      }
+    } catch (e) { estOk = false; }
     return { orderNo, fid, estOk };
   }
 
