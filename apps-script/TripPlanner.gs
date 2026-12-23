@@ -117,6 +117,7 @@ function runTripPlanner(opts) {
     _tpFreezeDue(ctx, rows);
     _tpLogDelivered(ctx, rows);
     _tpWritePlan(ss, rows);
+    try { runSampleReorders(ctx); } catch (e) { Logger.log('Sample orders: ' + e); }
     _tpFlushCaches(ctx);
   } finally { lock.releaseLock(); }
 }
@@ -707,4 +708,96 @@ function _tpTimeOn(day, hhmm) {
   if (!m) return new Date(day.getTime());
   var h = +m[1]; if (m[3]) { if (/pm/i.test(m[3]) && h < 12) h += 12; if (/am/i.test(m[3]) && h === 12) h = 0; }
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, +m[2]);
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+// 20-DAY SAMPLE ORDERS — runs inside runTripPlanner (hourly)
+//
+// A store gets one trade-sample order when its newest paid (non-sample) order
+// is Invoiced, was released 20+ days ago, nothing newer is in the system, and
+// the store has a sample protocol on file (Work Queue → Maintenance). The order
+// carries the trip pack (2 freshest strains, a 1g single + .5g 2pk of each) and
+// an estimated delivery date; it is SUBMITTED in Cultivera but not manifested.
+//
+// Writes rows to the "Sample Orders" tab with Status "To submit". The Cultivera
+// submitter fills in the Cultivera order # and sets Status "Submitted".
+// Only orders released within the last SAMPLE_REORDER.lookbackDays count.
+// ══════════════════════════════════════════════════════════════════════════════
+var SAMPLE_REORDER = {
+  afterDays:    20,
+  lookbackDays: 60,
+  leadDays:     7,      // estimated delivery = the day the row is made + this
+  refuse:       /\b(no samples?|not? accept|don'?t (want|take|accept)|do not (want|take|accept)|no trade samples?)\b/i
+};
+var SAMPLE_ORDERS_TAB = 'Sample Orders';
+var SAMPLE_ORDERS_COLS = ['Created', 'Store', 'License #', 'Trigger order', 'Released', 'Days since', 'Sample protocol',
+  'Strain', 'Size', 'Product', 'Barcode', 'Units', 'Estimated delivery', 'Status', 'Cultivera order #', 'Notes'];
+
+function runSampleReorders(ctx) {
+  var today = ctx.today;
+  var sh = ctx.ss.getSheetByName(SAMPLE_ORDERS_TAB);
+  if (!sh) { sh = ctx.ss.insertSheet(SAMPLE_ORDERS_TAB); sh.appendRow(SAMPLE_ORDERS_COLS); sh.setFrozenRows(1); }
+  var done = {};
+  _tpReadTab(ctx.ss, SAMPLE_ORDERS_TAB).forEach(function (r) { done[r['License #'] + '|' + r['Trigger order']] = true; });
+
+  // Newest order per license (any status counts as "a new order in the system")
+  var orders = {};
+  _tpReadTab(ctx.ss, 'OrdersLog').forEach(function (r) {
+    var id = r['Order #'], lic = String(r['License #'] || '').trim();
+    if (!id || !lic) return;
+    var o = orders[id] || (orders[id] = { id: id, lic: lic, client: r['Client'], status: r['Status'], total: 0, sample: true,
+      submitted: _tpParseDay(r['Submitted Date']), released: _tpParseDay(r['Transfer Date']) || _tpParseDay(r['Estimated delivery date']) });
+    o.total += parseFloat(String(r['Line Total'] || '0').replace(/[$,]/g, '')) || 0;
+    if (!/^(true|yes|y|1|sample)/i.test(String(r['Sample'] || ''))) o.sample = false;
+  });
+  var newest = {};
+  Object.keys(orders).forEach(function (id) {
+    var o = orders[id];
+    if (o.sample || !o.submitted) return;
+    if (!newest[o.lic] || o.submitted > newest[o.lic].submitted) newest[o.lic] = o;
+  });
+
+  // Sample protocols on file, by store name (last one wins)
+  var protocol = {};
+  ctx.log.forEach(function (e) {
+    var m = e.notes.match(/Sample protocol:\s*([^\n]*)/i);
+    if (m && m[1].trim()) protocol[e.account] = m[1].trim();
+  });
+
+  var due = [];
+  Object.keys(newest).forEach(function (lic) {
+    var o = newest[lic];
+    if (!/invoiced/i.test(o.status || '') || !(o.total > 0) || !o.released) return;
+    var age = Math.round((today - o.released) / 86400000);
+    if (age < SAMPLE_REORDER.afterDays || age > SAMPLE_REORDER.lookbackDays) return;
+    if (done[lic + '|' + o.id]) return;
+    var acct = _tpAcctByLicense(ctx, lic);
+    var name = acct ? acct.name : String(o.client || '');
+    var proto = protocol[name.toLowerCase()] || protocol[String(o.client || '').toLowerCase()];
+    if (!proto || SAMPLE_REORDER.refuse.test(proto)) return;
+    if ((ctx.samplesQtr[lic] || 0) + TRIP.strains * TRIP.packSizes.length > TRIP.quarterCap) return;
+    due.push({ o: o, name: name, age: age, proto: proto });
+  });
+  if (!due.length) return 0;
+
+  var picks = _tpPickStrains(ctx, due.length);
+  if (picks.length < TRIP.strains) {
+    MailApp.sendEmail(TRIP.notifyEmail, 'Sample orders waiting: not enough pre-roll stock',
+      due.length + ' stores are due a 20-day sample order, but only ' + picks.length + ' strain(s) have both pack sizes in stock for all of them. They will be made as soon as stock allows.');
+    return 0;
+  }
+  var est = Utilities.formatDate(_tpAddDays(today, SAMPLE_REORDER.leadDays), ctx.tz, 'yyyy-MM-dd');
+  var stamp = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd HH:mm');
+  var out = [];
+  due.forEach(function (d) {
+    picks.forEach(function (p) {
+      TRIP.packSizes.forEach(function (size) {
+        var lot = p.lots[size];
+        out.push([stamp, d.name, d.o.lic, d.o.id, Utilities.formatDate(d.o.released, ctx.tz, 'yyyy-MM-dd'), d.age, d.proto,
+          p.strain, size, lot.product, lot.barcode, 1, est, 'To submit', '', '']);
+      });
+    });
+  });
+  sh.getRange(sh.getLastRow() + 1, 1, out.length, SAMPLE_ORDERS_COLS.length).setValues(out);
+  return due.length;
 }
