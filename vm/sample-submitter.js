@@ -250,9 +250,15 @@ class Cultivera {
     await p.locator('button.cvs-opt:has-text("Full view")').click();
     await p.waitForURL(/#\/cart\/\d+/, { timeout: 20000 });
     const items = p.locator('input[ng-model="i.selected"]');
-    await items.first().waitFor({ timeout: 20000 }).catch(() => { throw new Error('Full view showed no cart lines'); });
+    // Wait for the lines to exist (not necessarily on screen); reload once if they don't show.
+    let ok = await items.first().waitFor({ state: 'attached', timeout: 15000 }).then(() => true, () => false);
+    if (!ok) { await p.reload({ waitUntil: 'domcontentloaded' }); ok = await items.first().waitFor({ state: 'attached', timeout: 20000 }).then(() => true, () => false); }
+    if (!ok) {
+      log('  Full view page text: ' + (await p.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 600));
+      throw new Error('Full view showed no cart lines (url ' + p.url().replace(/^.*#/, '#') + ')');
+    }
     const n = await items.count();
-    for (let i = 0; i < n; i++) if (!(await items.nth(i).isChecked())) await items.nth(i).check();
+    for (let i = 0; i < n; i++) if (!(await items.nth(i).isChecked())) await items.nth(i).check({ force: true });
     await p.locator('button[ng-click="vm.markSamples(1)"]').click();
     const dlg = p.locator('.sweet-alert.visible');
     await dlg.waitFor({ timeout: 10000 });
@@ -260,7 +266,7 @@ class Cultivera {
     await dlg.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
     await sleep(2000);
     const rows = p.locator('tr', { has: p.locator('input[ng-model="i.selected"]') });
-    const texts = await rows.allInnerTexts();
+    const texts = await rows.evaluateAll(els => els.map(e => (e.textContent || '').replace(/\s+/g, ' ')));
     const problems = [];
     if (texts.length !== products.length) problems.push('cart has ' + texts.length + ' lines, expected ' + products.length);
     products.forEach(prod => {
@@ -433,7 +439,8 @@ async function run(opts) {
 
   const { chromium } = opts.playwright || require('playwright');
   const browser = await chromium.launch({ headless: opts.headless });
-  const page = await (await browser.newContext()).newPage();
+  // A desktop-size window: Cultivera lays some pages out differently in small windows.
+  const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
   const c = new Cultivera(page, opts.base);
   let done = 0, failed = 0;
   try {
