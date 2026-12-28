@@ -52,6 +52,11 @@ function parseDay(v) {
 function today() { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 function addDays(d, n) { const x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
 function cultiveraDate(d) { return String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0') + '/' + d.getFullYear() + ' 12:00 AM'; }
+// "1/6/2027 12:00 AM" and "01/06/2027" are the same day: compare the parsed date, not the text.
+function sameDay(text, d) {
+  const m = String(text || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return !!m && +m[1] === d.getMonth() + 1 && +m[2] === d.getDate() && +m[3] === d.getFullYear();
+}
 function stamp() { const d = new Date(); return iso(d) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
 
 // ── Google Sheets ───────────────────────────────────────────────────────────
@@ -296,16 +301,27 @@ class Cultivera {
     await p.waitForURL(/open-carts/, { timeout: 20000 });
   }
 
-  async setEstDate(d, saveSelector) {
+  // The date box is a Kendo DateTimePicker. Typing into it does not always reach Angular, which
+  // leaves "Save date" disabled: set the value through the widget, fire its change event, then save.
+  async setEstDate(d, saveSelector, inputSelector = 'input[placeholder="Est. Delivery Date"]') {
     const p = this.page;
-    const input = p.locator('input[placeholder="Est. Delivery Date"]').first();
-    await input.waitFor({ timeout: 15000 });
-    await input.click({ clickCount: 3 });
-    await input.fill(cultiveraDate(d));
-    await input.press('Tab');
-    await p.locator(saveSelector).first().click();
-    await sleep(2000);
-    return (await input.inputValue()).startsWith(cultiveraDate(d).slice(0, 10));
+    const input = p.locator(inputSelector).first();
+    await input.waitFor({ state: 'attached', timeout: 15000 });
+    const viaWidget = await input.evaluate((el, t) => {
+      const jq = window.jQuery || window.$;
+      const w = jq && (jq(el).data('kendoDateTimePicker') || jq(el).data('kendoDatePicker'));
+      if (!w) return false;
+      w.value(new Date(t)); w.trigger('change'); return true;
+    }, d.getTime()).catch(() => false);
+    if (!viaWidget) {
+      await input.click({ clickCount: 3 });
+      await input.fill(cultiveraDate(d));
+      await input.press('Tab');
+    }
+    await sleep(600);
+    const save = p.locator(saveSelector).first();
+    if (await save.isEnabled().catch(() => false)) { await save.click(); await sleep(2000); }
+    return sameDay(await input.inputValue(), d);
   }
 
   async grandTotalIsZero() {
@@ -333,14 +349,11 @@ class Cultivera {
     // the order exists, so a date problem is only noted.
     let estOk = false;
     try {
-      const box = p.locator('input[k-ng-model="vm.order.EstimateDeliveryDate"], input[placeholder="Estimate"], input[placeholder="Est. Delivery Date"]').first();
-      await box.waitFor({ state: 'attached', timeout: 20000 });
-      estOk = (await box.inputValue()).startsWith(cultiveraDate(est).slice(0, 10));
-      if (!estOk) {
-        await box.click({ clickCount: 3 }); await box.fill(cultiveraDate(est)); await box.press('Tab');
-        await p.locator('button:has-text("Save date")').first().click(); await sleep(2000);
-        estOk = (await box.inputValue()).startsWith(cultiveraDate(est).slice(0, 10));
-      }
+      const sel = 'input[k-ng-model="vm.order.EstimateDeliveryDate"]';
+      await p.locator(sel).first().waitFor({ state: 'attached', timeout: 20000 });
+      await sleep(1500);
+      estOk = sameDay(await p.locator(sel).first().inputValue(), est);
+      if (!estOk) estOk = await this.setEstDate(est, 'button:has-text("Save date")', sel);
     } catch (e) { estOk = false; }
     return { orderNo, fid, estOk };
   }
@@ -352,7 +365,8 @@ class Cultivera {
     const open = async (reload) => {
       if (reload) await p.reload({ waitUntil: 'domcontentloaded' });
       else await p.goto(this.base + '/fulfillment#/order/' + fid, { waitUntil: 'domcontentloaded' });
-      await p.locator('input[ng-model="i.selected"]').first().waitFor({ timeout: 30000 });
+      // the real checkboxes are hidden (visibility:hidden) behind a styled label
+      await p.locator('input[ng-model="i.selected"]').first().waitFor({ state: 'attached', timeout: 30000 });
       await sleep(1500);
     };
     await open();
@@ -361,8 +375,11 @@ class Cultivera {
     if (lines.some(t => /\bSublotted\b/.test(t))) return '(a line was already sublotted)';
     const k = lines.findIndex(t => /Fully Allocated/i.test(t));
     if (k < 0) throw new Error('no line is allocated yet, so nothing can be sublotted');
-    for (let i = 0; i < lines.length; i++) if (await boxes.nth(i).isChecked()) await boxes.nth(i).uncheck();
-    await boxes.nth(k).check();
+    const tick = i => p.locator('div.checkbox-nice:has(input[ng-model="i.selected"]) > label').nth(i).click();
+    for (let i = 0; i < lines.length; i++) if (await boxes.nth(i).isChecked()) await tick(i);
+    await tick(k);
+    await sleep(500);
+    if (!(await boxes.nth(k).isChecked())) throw new Error('could not tick the line to sublot');
     await p.locator('a[ng-click="vm.sublotSelected()"]').click();
     const go = p.locator('.modal.in button[ng-click="vm.sublotSelectedOrder()"]');
     await go.waitFor({ timeout: 15000 });
