@@ -11689,6 +11689,14 @@ function rbMailImgTag(img, forSend) {
     + '" style="display:block;border:0;width:100%;max-width:' + w + 'px;height:auto;border-radius:10px"></div>';
 }
 
+// {image https://…/picture.png} on its own line: a full-width picture that is
+// already hosted on the web, so a saved draft can carry it with no upload.
+var RB_HOSTED_IMG = /^\{image\s+(https:\/\/[^\s{}"'<>]+\.(?:png|jpe?g|gif|webp))\}$/i;
+function rbMailHostedImg(url) {
+  return '<div style="padding-top:16px"><img src="' + rbAttr(url) + '" width="' + RB_MAIL_CONTENT_W + '" alt="" '
+    + 'style="display:block;border:0;width:100%;max-width:' + RB_MAIL_CONTENT_W + 'px;height:auto;border-radius:10px"></div>';
+}
+
 // Grey panel of rows, the way the website lists strains.
 // A row written "Name: details" gets a bold name with the details under it.
 function rbMailRowPanel(items) {
@@ -11750,6 +11758,8 @@ function rbMailBody(text, images, forSend) {
   String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(raw) {
     var line = raw.trim();
     if (!line || /^\{signature\}$/i.test(line)) { flushList(); flushPara(); afterLabel = false; return; }
+    var hosted = RB_HOSTED_IMG.exec(line);
+    if (hosted) { flushList(); flushPara(); out.push(rbMailHostedImg(hosted[1])); return; }
     var im = /^\{image\s*(\d+)\}$/i.exec(line);
     if (im) {
       flushList(); flushPara();
@@ -11872,6 +11882,8 @@ function rbPlainFragment(text, images, forSend) {
       if (hit) { used[hit.id] = true; out.push(rbMailImgTag(hit, forSend)); }
       return;
     }
+    var hosted = RB_HOSTED_IMG.exec(line.trim());
+    if (hosted) { out.push(rbMailHostedImg(hosted[1])); return; }
     if (/^\s*\{signature\}\s*$/i.test(line)) { out.push(rbSignatureHtml()); return; }
     line = line.replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/i, '');
     out.push(line.trim() ? '<div>' + rbMailInline(line) + '</div>' : '<div><br></div>');
@@ -11895,7 +11907,7 @@ function rbEmailDoc(fragment, preheader) {
 
 // Plain-text version of a typed body (for mail apps that don't show HTML).
 function rbMailPlainText(bodyText, buttons, personal) {
-  var t = String(bodyText || '').replace(/^[ \t]*\{signature\}[ \t]*$/gim, personal ? rbSignatureText() : '').replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/gim, '').replace(/^[ \t]*\{image\s*\d+\}[ \t]*\n?/gim, '').replace(/\{image\s*\d+\}/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+  var t = String(bodyText || '').replace(/^[ \t]*\{image\s+https:\/\/[^}]*\}[ \t]*$/gim, '').replace(/^[ \t]*\{signature\}[ \t]*$/gim, personal ? rbSignatureText() : '').replace(/[ \t]*\|[ \t]*https:\/\/\S+\.(?:png|jpe?g|gif|webp)[ \t]*$/gim, '').replace(/^[ \t]*\{image\s*\d+\}[ \t]*\n?/gim, '').replace(/\{image\s*\d+\}/gi, '').replace(/\n{3,}/g, '\n\n').trim();
   (buttons || []).forEach(function(b) { if (b && b.text && b.url) t += '\n\n' + b.text + ': ' + b.url; });
   return personal ? t : t + '\n\nRedbird Cannabis\nredbird-cannabis.com';
 }
