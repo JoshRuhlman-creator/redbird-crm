@@ -202,7 +202,13 @@ class Cultivera {
     const search = p.locator('input[ng-model="vm.searchText"]');
     // Cultivera re-runs the search ~300 ms after typing and swaps the list: set the whole text
     // at once, then wait until every listed product belongs to this strain before touching a row.
-    if ((await search.inputValue()).trim() !== strain) {
+    // Always re-run the search, even when the box already holds this strain: after the last
+    // product the list may still be on page 2+, and paging below only moves forward.
+    {
+      if ((await search.inputValue()).trim() !== '') {
+        await search.fill('');
+        await sleep(800);
+      }
       await search.fill(strain);
       await p.waitForFunction(s => {
         const n = [...document.querySelectorAll('.no-product-name')].map(e => e.innerText.toLowerCase());
