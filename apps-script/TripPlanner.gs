@@ -31,7 +31,7 @@ var TRIP = {
   calendarId:      'josh.ruhlman@redbird-cannabis.com',
   lookaheadDays:   60,
   headsUpDays:     12,     // heads-up email drafts go to the hopper this many days before departure
-  freezeDays:      7,      // pick list + Cultivera rows this many days before departure
+  freezeDays:      8,      // pick list + Cultivera orders this many days before departure (8 = the Monday a week before a Tuesday trip, so fulfillment has the week and the driver picks up the day before)
   maxDropsPerDay:  7,
   dropMinutes:     15,     // time on site for a drop-in
   maxExtraDrive:   30,
