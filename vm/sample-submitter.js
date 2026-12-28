@@ -224,7 +224,9 @@ class Cultivera {
     // The name cell can carry a tag on a second line ("Bought this week"): match the first line only.
     const rows = p.locator('.no-product-row');
     const idx = async () => (await p.locator('.no-product-name').allInnerTexts()).findIndex(t => t.split('\n')[0].trim() === product);
+    // After an Add, Cultivera refreshes the list; a check made mid-refresh sees no rows. Give it a few tries.
     let found = (await idx()) >= 0;
+    for (let t = 0; !found && t < 4; t++) { await sleep(1500); found = (await idx()) >= 0; }
     // Results come one page at a time: look on each page.
     for (let pg = 0; !found && pg < 15; pg++) {
       const next = p.locator('button, a').filter({ hasText: /^\s*Next\b/ }).first();
