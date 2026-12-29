@@ -12,6 +12,8 @@
 //                    a "sample" row to Activity_Log.
 //  "Trip Pick List"  (store visits) Cultivera "To submit" → one SUBMITTED order per stop,
 //                    est. delivery = the stop date (Josh drives them).
+//  "Order Releases" (written here) Order # → release day, read from Cultivera's fulfillment API
+//                    every run. OrdersLog has no release date, so the 20-day rule reads this tab.
 // Every order: all lines marked Trade Sample, not manifested, and ONE line sublotted
 // (Sublot Selected) so it lands in Partially Sublotted on the Fulfillment board.
 // Cultivera refuses Skip Sublot on samples, so this is a real sublot of one line.
@@ -32,6 +34,8 @@ const SPREADSHEET_ID = process.env.CRM_SHEET_ID || '1Nrz05Rr8B1-5-2HXIXByy_pL6TH
 const ORDERS_TAB = 'Sample Orders';
 const PICK_TAB = 'Trip Pick List';
 const LOG_TAB = 'Activity_Log';
+const RELEASES_TAB = 'Order Releases';     // Order # → the day Cultivera released it (CCRS manifest upload)
+const AFTER_RELEASE_DAYS = 20;             // the 20-day rule counts from the release, never the est. delivery date
 const MAX_JOBS = parseInt(process.env.SAMPLE_MAX_JOBS || '15', 10);   // per run
 const LEAD_DAYS = 7;                                                   // est. delivery is never closer than this...
 const MIN_LEAD_DAYS = 2;
@@ -400,6 +404,51 @@ class Cultivera {
   }
 }
 
+
+// ── release dates ───────────────────────────────────────────────────────────
+// Cultivera's order export has no release date, so every run asks the fulfillment API for
+// recent orders and records the day each was released (its CCRS manifest upload) on the
+// "Order Releases" tab. A fulfillment id runs ~150–175 above its order #, so the scan covers
+// fulfillment ids from (newest release on file − 400 orders) to (newest order + 200).
+async function refreshReleases(c, sheets) {
+  let tab = await readTab(sheets, RELEASES_TAB);
+  if (!tab) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SPREADSHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: RELEASES_TAB } } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SPREADSHEET_ID, range: "'" + RELEASES_TAB + "'!A1", valueInputOption: 'RAW', requestBody: { values: [['Order #', 'Released']] } });
+    tab = { name: RELEASES_TAB, header: ['Order #', 'Released'], rows: [] };
+  }
+  const known = {};
+  tab.rows.forEach(r => { const n = parseInt(String(r['Order #']).replace(/\D/g, ''), 10); if (n) known[n] = r['Released']; });
+  const col = await sheets.spreadsheets.values.get({ spreadsheetId: SPREADSHEET_ID, range: "'OrdersLog'!A2:A" });
+  let newest = 0;
+  (col.data.values || []).forEach(r => { const n = parseInt(String(r[0] || '').replace(/\D/g, ''), 10); if (n > newest && n < 1e7) newest = n; });
+  const released = Object.keys(known).map(Number);
+  const top = Math.max(newest, released.length ? Math.max(...released) : 0);
+  if (!top) { log('Order Releases: no order numbers to go by, skipped'); return known; }
+  const from = (released.length ? Math.max(...released) : top) - 400 + 150, to = top + 200 + 175;
+  await c.page.goto(c.base + '/fulfillment#/', { waitUntil: 'domcontentloaded' });
+  await c.page.waitForFunction(() => window.angular && angular.element(document.body).injector(), null, { timeout: 30000 });
+  const found = await c.page.evaluate(async ([a, b]) => {
+    const $http = angular.element(document.body).injector().get('$http');
+    const out = [], ids = [];
+    for (let f = a; f <= b; f++) ids.push(f);
+    for (let i = 0; i < ids.length; i += 8) {
+      await Promise.all(ids.slice(i, i + 8).map(f => $http.get('https://api-wa.cultiverapro.com/api/v1/fulfillment/order-pick-list/' + f)
+        .then(r => { const d = r.data || {}; if (d.Released && d.CCRSUploadedDate) out.push([String(d.OrderNo), d.CCRSUploadedDate]); }, () => {})));
+    }
+    return out;
+  }, [from, to]);
+  const add = [];
+  found.forEach(([o, up]) => {
+    const n = parseInt(o, 10); if (!n || known[n]) return;
+    const day = iso(new Date(up));            // the VM runs on Pacific time, so this is the local day
+    known[n] = day; add.push([String(n), day]);
+  });
+  if (add.length) await sheets.spreadsheets.values.append({ spreadsheetId: SPREADSHEET_ID, range: "'" + RELEASES_TAB + "'!A1", valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS', requestBody: { values: add } });
+  log('Order Releases: scanned fulfillment ids ' + from + '–' + to + ', ' + add.length + ' newly released order(s) recorded');
+  return known;
+}
+
 // ── one job ─────────────────────────────────────────────────────────────────
 async function runJob(c, sheets, job, opts) {
   const what = { order: 'Sample order', trip: 'Trip order', sublot: 'Sublot for order ' + (job.orderNo || '') };
@@ -413,6 +462,13 @@ async function runJob(c, sheets, job, opts) {
     return;
   }
   if (!job.license) throw new Error('No license on file');
+  if (job.kind === 'order') {   // never trust a queued row blindly: the trigger order must be released 20+ days ago
+    const n = parseInt(String(job.trigger || '').replace(/\D/g, ''), 10);
+    const rel = opts.releases && parseDay(opts.releases[n]);
+    if (!rel) throw new Error('trigger order ' + job.trigger + ' has no release date on "' + RELEASES_TAB + '" yet, not submitted');
+    const age = Math.round((today() - rel) / 86400000);
+    if (age < AFTER_RELEASE_DAYS) throw new Error('trigger order ' + job.trigger + ' was released ' + iso(rel) + ', only ' + age + ' days ago, not submitted');
+  }
   let est = job.est;
   if (!est || est < addDays(today(), job.kind === 'trip' ? 0 : MIN_LEAD_DAYS)) {
     if (job.kind === 'trip') throw new Error('stop date ' + (est ? iso(est) : '(none)') + ' has passed');
@@ -469,7 +525,6 @@ async function run(opts) {
   for (const s of (opts.dryRun ? [] : stale)) {
     await setCells(sheets, s.tab, [s.row], { [s.statusCol]: 'Check Cultivera', Notes: stamp() + ' · the job stopped mid-way last run: look in Cultivera before setting this back' });
   }
-  if (!jobs.length) { log('Nothing to build.' + (stale.length ? ' (' + stale.length + ' row(s) marked Check Cultivera)' : '')); return { done: 0 }; }
   log(jobs.length + ' job(s) queued' + (jobs.length > MAX_JOBS ? ', doing the first ' + MAX_JOBS : '') + (opts.dryRun ? ' (dry run)' : ''));
 
   const { chromium } = opts.playwright || require('playwright');
@@ -480,7 +535,13 @@ async function run(opts) {
   let done = 0, failed = 0;
   try {
     await c.login();
+    try { opts.releases = await refreshReleases(c, sheets); }
+    catch (e) { log('Order Releases refresh failed: ' + String(e.message).split('\n')[0]); opts.releases = null; }
+    if (!opts.releases) {   // without release dates no 20-day order may go out; trip orders still can
+      jobs.forEach(j => { if (j.kind === 'order') j.blocked = true; });
+    }
     for (const job of jobs.slice(0, MAX_JOBS)) {
+      if (job.blocked) { log('Skipped ' + job.store + ': no release dates this run'); continue; }
       try { await runJob(c, sheets, job, opts); done++; }
       catch (e) {
         failed++;
@@ -502,7 +563,7 @@ async function run(opts) {
   return { done, failed };
 }
 
-module.exports = { run, buildQueue, Cultivera, colLetter, cultiveraDate };
+module.exports = { run, buildQueue, Cultivera, colLetter, cultiveraDate, refreshReleases };
 
 if (require.main === module) {
   try { require('./load-env'); } catch (e) {}

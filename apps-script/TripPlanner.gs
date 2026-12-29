@@ -876,13 +876,22 @@ function runSampleReorders(ctx) {
   var done = {};
   _tpReadTab(ctx.ss, SAMPLE_ORDERS_TAB).forEach(function (r) { done[r['License #'] + '|' + r['Trigger order']] = true; });
 
+  // The day each order was released, from the "Order Releases" tab the VM job keeps from
+  // Cultivera (OrdersLog has no release date). The 20-day clock runs from the release, never
+  // from the estimated delivery date; an order with no release on file is not counted yet.
+  var releasedOn = {};
+  _tpReadTab(ctx.ss, 'Order Releases').forEach(function (r) {
+    var n = String(r['Order #'] || '').replace(/\D/g, ''), d = _tpParseDay(r['Released']);
+    if (n && d) releasedOn[n] = d;
+  });
+
   // Newest order per license (any status counts as "a new order in the system")
   var orders = {};
   _tpReadTab(ctx.ss, 'OrdersLog').forEach(function (r) {
     var id = r['Order #'], lic = String(r['License #'] || '').trim();
     if (!id || !lic) return;
     var o = orders[id] || (orders[id] = { id: id, lic: lic, client: r['Client'], status: r['Status'], total: 0, sample: true,
-      submitted: _tpParseDay(r['Submitted Date']), released: _tpParseDay(r['Transfer Date']) || _tpParseDay(r['Estimated delivery date']) });
+      submitted: _tpParseDay(r['Submitted Date']), released: releasedOn[String(id).replace(/\D/g, '')] || null });
     o.total += parseFloat(String(r['Line Total'] || '0').replace(/[$,]/g, '')) || 0;
     if (!/^(true|yes|y|1|sample)/i.test(String(r['Sample'] || ''))) o.sample = false;
   });
