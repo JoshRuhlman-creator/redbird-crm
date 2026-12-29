@@ -33,6 +33,7 @@ var TRIP = {
   headsUpDays:     12,     // heads-up email drafts go to the hopper this many days before departure
   freezeDays:      8,      // pick list + Cultivera orders this many days before departure (8 = the Monday a week before a Tuesday trip, so fulfillment has the week and the driver picks up the day before)
   maxDropsPerDay:  7,
+  repeatDays:      30,     // a store seen on another trip or logged as a visit/sample within this many days is not a drop-in; a store with a meeting on any trip never is
   dropMinutes:     15,     // time on site for a drop-in
   maxExtraDrive:   30,
   minStoreSales:   10000,      // drop-ins: skip stores under this average monthly retail sales (closed / not reporting)     // minutes of extra driving one drop-in may add
@@ -97,6 +98,7 @@ function runTripPlanner(opts) {
 
     var meetings = _tpMeetings(ctx);
     var trips = _tpGroupTrips(ctx, meetings);
+    ctx.seen = _tpSeenStores(ctx, trips, old);
     var rows = [];
     trips.forEach(function (trip) {
       var prev = old.byTrip[trip.id] || {};
@@ -243,7 +245,7 @@ function _tpPlanTrip(ctx, trip, prev, opts) {
         return { kind: 'Drop-in', name: r['Store'], acct: a, start: _tpTimeOn(day.date, r['Time']), addr: r['Address'], extra: r['Extra drive (min)'], prev: r };
       });
     } else {
-      drops = _tpPickDrops(ctx, day, di === 0, stops, usedStores);
+      drops = _tpPickDrops(ctx, day, di === 0, stops, usedStores, trip.id);
     }
     drops.forEach(function (x) { usedStores[_tpKey(x.acct, x.name)] = 1; if (x.addr) usedStores['addr:' + String(x.addr).toLowerCase()] = 1; });
     var all = stops.concat(drops).sort(function (a, b) { return a.start - b.start; });
@@ -281,7 +283,44 @@ function _tpPlanTrip(ctx, trip, prev, opts) {
 
 // Greedy insertion: meetings stay fixed; each drop-in goes in the gap where it
 // adds the least driving and still fits the clock.
-function _tpPickDrops(ctx, day, firstDay, meetings, used) {
+// Stores already being seen, so a drop-in never repeats another stop.
+// license -> [{ day, trip, kind }]: meetings on every trip in the calendar window,
+// drop-ins that are locked in on other trips (heads-up sent, Add, or frozen), and
+// visits / samples logged to Activity_Log.
+function _tpSeenStores(ctx, trips, old) {
+  var seen = {};
+  var add = function (lic, day, trip, kind) { if (!lic || !day) return; (seen[lic] = seen[lic] || []).push({ day: day, trip: trip, kind: kind }); };
+  trips.forEach(function (t) { t.days.forEach(function (d) { d.meetings.forEach(function (m) { if (m.acct) add(m.acct.license, d.date, t.id, 'meeting'); }); }); });
+  Object.keys(old.byTrip).forEach(function (id) {
+    var rs = old.byTrip[id];
+    var frozen = Object.keys(rs).some(function (k) { return rs[k]['Frozen']; });
+    Object.keys(rs).forEach(function (k) {
+      var r = rs[k];
+      if (r['Type'] !== 'Drop-in' || /^(no|skip)$/i.test(r['Override'] || '')) return;
+      if (frozen || r['Heads-up draft'] || /^(yes|add)$/i.test(r['Override'] || '')) add(String(r['License #'] || '').trim(), _tpParseDay(r['Date']), id, 'drop-in');
+    });
+  });
+  var packs = _tpPacksOut(ctx);
+  Object.keys(packs).forEach(function (lic) { packs[lic].forEach(function (p) { add(lic, p.day, p.trip, 'sample'); }); });
+  var licByName = {};
+  ctx.accounts.forEach(function (a) { if (a.license) licByName[a.name.toLowerCase()] = a.license; });
+  ctx.log.forEach(function (e) {
+    if (e.type !== 'visit' && e.type !== 'sample') return;
+    add(licByName[e.account], _tpParseDay(String(e.d).slice(0, 10)), '', e.type);
+  });
+  return seen;
+}
+// True when this store is a meeting on any other trip, or was / will be seen within
+// TRIP.repeatDays of this day on another trip or in the activity log.
+function _tpSeenNear(ctx, lic, day, tripId) {
+  return (ctx.seen && ctx.seen[lic] || []).some(function (s) {
+    if (s.trip && s.trip === tripId) return false;                   // this trip's own stops are handled by `used`
+    if (s.kind === 'meeting') return true;
+    return Math.abs(Math.round((day - s.day) / 86400000)) <= TRIP.repeatDays;
+  });
+}
+
+function _tpPickDrops(ctx, day, firstDay, meetings, used, tripId) {
   var start = _tpTimeOn(day.date, firstDay ? TRIP.firstDayLeave : TRIP.dayStart);
   var endOfDay = _tpTimeOn(day.date, TRIP.dayEnd);
   var origin = firstDay ? TRIP.home : (meetings[0] ? meetings[0].addr : TRIP.home);
@@ -293,6 +332,7 @@ function _tpPickDrops(ctx, day, firstDay, meetings, used) {
   var cands = ctx.accounts.filter(function (a) {
     if (!a.addr || used[_tpKey(a, a.name)] || used['addr:' + a.addr.toLowerCase()]) return false;
     if (!_tpStoreContacts(ctx, a.name).length) return false;                       // no good email = no way to get a yes
+    if (a.license && _tpSeenNear(ctx, a.license, day.date, tripId)) return false;  // no repeat of a meeting or a recent stop
     if (a.license && (ctx.samplesQtr[a.license] || 0) + _tpPackUnits() > TRIP.quarterCap) return false;
     a._sales = ctx.storeSales[a.license] || 0;
     if (a._sales < TRIP.minStoreSales) return false;                               // biggest stores only; no data = skip
@@ -397,7 +437,16 @@ function _tpFreezeDue(ctx, rows) {
     if (tr.some(function (r) { return r['Frozen']; })) return;
     var dep = _tpParseDay(tr[0]['Departure']);
     if (!dep || ctx.today < _tpAddDays(dep, -TRIP.freezeDays)) return;
-    var stops = tr.filter(_tpGetsSamples);
+    // A store that already has a sample pack going out within TRIP.repeatDays (another trip, or a
+    // 20-day sample order) gets no second pack: the visit still happens.
+    var packs = _tpPacksOut(ctx);
+    var stops = tr.filter(function (r) {
+      if (!_tpGetsSamples(r)) return false;
+      var day = _tpParseDay(r['Date']), lic = String(r['License #'] || '').trim();
+      var near = (packs[lic] || []).filter(function (p) { return p.trip !== id && Math.abs(Math.round((day - p.day) / 86400000)) <= TRIP.repeatDays; })[0];
+      if (near) { r['Notes'] = (r['Notes'] ? r['Notes'] + ' · ' : '') + 'no sample pack: one goes out ' + Utilities.formatDate(near.day, ctx.tz, 'M/d') + ' (' + near.from + ')'; return false; }
+      return true;
+    });
     var pack = _tpPickPack(ctx, stops.length);
     var stamp = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd HH:mm');
     tr.forEach(function (r) {
@@ -409,6 +458,21 @@ function _tpFreezeDue(ctx, rows) {
     _tpWritePickList(ctx, id, stops, pack);
     _tpEmailPickList(ctx, id, stops, pack, tr);
   });
+}
+
+// Sample packs already planned or sent, by license: trip pick lists and 20-day sample orders.
+function _tpPacksOut(ctx) {
+  var out = {};
+  var add = function (lic, day, trip, from) { lic = String(lic || '').trim(); if (lic && day) (out[lic] = out[lic] || []).push({ day: day, trip: trip, from: from }); };
+  _tpReadTab(ctx.ss, TRIP_PICK_TAB).forEach(function (r) {
+    if (/error/i.test(r['Cultivera'] || '')) return;
+    add(r['License #'], _tpParseDay(r['Stop date']), r['Trip'], 'trip ' + r['Trip']);
+  });
+  _tpReadTab(ctx.ss, SAMPLE_ORDERS_TAB).forEach(function (r) {
+    if (/error/i.test(r['Status'] || '')) return;
+    add(r['License #'], _tpParseDay(r['Estimated delivery']), '', '20-day sample order');
+  });
+  return out;
 }
 
 // The freshest strains: newest harvest week on Processing 2.0 that has BOTH
