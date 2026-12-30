@@ -1,14 +1,30 @@
 # Refresh labels: gets the newest print lists from Cultivera (through the Redbird server) onto this PC.
 # "-Quiet" only downloads what is ready. That is what the hourly task uses.
 param([switch]$Quiet)
-$Url = 'PUT-WEB-APP-URL-HERE'
-$Key = 'PUT-LABEL-KEY-HERE'
+$Url = 'https://script.google.com/macros/s/AKfycbxABIEVcnNtReIXjmmQmM5HjgolniOxCs3K92VVtGHC3wCYvzrbqtWinJdb7ZPJ8UFWWw/exec'
+$KeyFile = Join-Path $env:LOCALAPPDATA 'Redbird\label-key.txt'   # locked to this Windows user
 $Dir = 'C:\Users\Redbi\Documents\Redbird Labels\Print lists'
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-function Ask($q) { $r = Invoke-RestMethod -UseBasicParsing -TimeoutSec 60 -Uri ($Url + '?key=' + $Key + '&' + $q); if (-not $r.ok) { throw $r.error }; return $r }
+function ReadKey { $x = ConvertTo-SecureString ((Get-Content -LiteralPath $KeyFile -Raw).Trim()); return (New-Object Net.NetworkCredential('', $x)).Password }
+function FirstTime {
+  $b = New-Object byte[] 24; $g = [Security.Cryptography.RandomNumberGenerator]::Create(); $g.GetBytes($b); $g.Dispose()
+  $k = -join ($b | ForEach-Object { $_.ToString('x2') })
+  New-Item -ItemType Directory -Force -Path (Split-Path $KeyFile) | Out-Null
+  ConvertTo-SecureString $k -AsPlainText -Force | ConvertFrom-SecureString | Set-Content -LiteralPath $KeyFile -Encoding ASCII
+  Set-Clipboard -Value $k
+  Write-Host 'FIRST TIME SETUP. This PC made a private key and copied it.' -ForegroundColor Cyan
+  Write-Host '  1. In Apps Script, open the CRM project, then Project Settings (the gear).'
+  Write-Host '  2. Under Script Properties, add a property named LABEL_KEY, paste the key as the value, and save.'
+  Write-Host '  3. Come back here.'
+  Read-Host 'Press Enter once it is saved' | Out-Null
+  Set-Clipboard -Value ' '
+}
+function Ask($q) { $r = Invoke-RestMethod -UseBasicParsing -TimeoutSec 60 -Uri ($Url + '?key=' + $Key + '&' + $q); if (-not $r.ok) { if ($r.error -eq 'not allowed') { throw "the key on this PC does not match LABEL_KEY in Apps Script. To set it up again, delete $KeyFile and run this again." }; throw $r.error }; return $r }
 function Done($text, $bad) { if (-not $Quiet) { Write-Host ''; Write-Host $text -ForegroundColor $(if ($bad) { 'Yellow' } else { 'Green' }); Write-Host ''; Read-Host 'Press Enter to close' | Out-Null }; exit $(if ($bad) { 1 } else { 0 }) }
 try {
+  if (-not (Test-Path -LiteralPath $KeyFile)) { if ($Quiet) { exit 1 }; FirstTime }
+  $Key = ReadKey
   if (-not $Quiet) {
     Write-Host 'Getting Label Ready lots and QA from Cultivera. This takes a minute or two...'
     $asked = (Ask 'action=labelRefresh').asked

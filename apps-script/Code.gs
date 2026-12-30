@@ -547,6 +547,7 @@ function doGet(e) {
   var callback = params.callback || null;
 
   try {
+    if (action === 'labelRefresh' || action === 'labelFiles') return buildResponse(labelSync_(action, params), callback);
 
     if (action === 'readTasks') {
       var sheet   = getTasksSheet();
