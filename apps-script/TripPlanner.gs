@@ -80,6 +80,7 @@ function runTripPlanner(opts) {
   opts = opts || {};
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(30000)) return;
+  _tpTabCache = {};
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var tz = Session.getScriptTimeZone() || 'America/Los_Angeles';
@@ -627,7 +628,15 @@ function _tpLogDelivered(ctx, rows) {
 }
 
 // ── data readers ─────────────────────────────────────────────────────────────
+// Big tabs (OrdersLog) are read once per run: several steps need them.
+var _tpTabCache = {};
 function _tpReadTab(ss, name) {
+  if (name === 'OrdersLog' && _tpTabCache[name]) return _tpTabCache[name];
+  var rows = _tpReadTabRaw(ss, name);
+  if (name === 'OrdersLog') _tpTabCache[name] = rows;
+  return rows;
+}
+function _tpReadTabRaw(ss, name) {
   var sh = ss.getSheetByName(name);
   if (!sh || sh.getLastRow() < 2) return [];
   var v = sh.getDataRange().getDisplayValues(), h = v[0].map(function (x) { return String(x).trim(); });
@@ -1072,7 +1081,7 @@ function runVmiReorders(ctx) {
 
   var sh = ss.getSheetByName(VMI_TAB);
   if (!sh) sh = ss.insertSheet(VMI_TAB);
-  if (sh.getLastRow() === 0) { sh.appendRow(VMI_COLS); sh.setFrozenRows(1); }
+  if (sh.getLastRow() === 0) { sh.getRange(1, 1, 1, VMI_COLS.length).setValues([VMI_COLS]); sh.setFrozenRows(1); }
   var drafted = {};
   _tpReadTab(ss, VMI_TAB).forEach(function (r) { drafted[String(r['License #']).trim() + '|' + String(r['Last order']).replace(/\D/g, '')] = true; });
 
