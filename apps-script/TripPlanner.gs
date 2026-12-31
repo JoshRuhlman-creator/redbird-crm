@@ -909,6 +909,7 @@ function runSampleReorders(ctx) {
     if (m && m[1].trim()) protocol[e.account] = m[1].trim();
   });
 
+  var packsOut = _tpPacksOut(ctx);
   var due = [];
   Object.keys(newest).forEach(function (lic) {
     var o = newest[lic];
@@ -918,9 +919,15 @@ function runSampleReorders(ctx) {
     if (done[lic + '|' + o.id]) return;
     var acct = _tpAcctByLicense(ctx, lic);
     var name = acct ? acct.name : String(o.client || '');
-    var proto = protocol[name.toLowerCase()] || protocol[String(o.client || '').toLowerCase()];
-    if (!proto || SAMPLE_REORDER.refuse.test(proto)) return;
+    // A "Sample protocol:" note is optional: with none on file the store gets the standard pack.
+    // Only a protocol that says the store won't take samples stops the order.
+    var proto = protocol[name.toLowerCase()] || protocol[String(o.client || '').toLowerCase()] || '';
+    if (proto && SAMPLE_REORDER.refuse.test(proto)) return;
+    if (!proto) proto = 'none on file (standard pack)';
     if ((ctx.samplesQtr[lic] || 0) + _tpPackUnits() > TRIP.quarterCap) return;
+    // No second pack inside TRIP.repeatDays of one already planned or sent (trip stop or 20-day order).
+    var estDay = _tpAddDays(today, SAMPLE_REORDER.leadDays);
+    if ((packsOut[lic] || []).some(function (p) { return Math.abs(Math.round((estDay - p.day) / 86400000)) <= TRIP.repeatDays; })) return;
     due.push({ o: o, name: name, age: age, proto: proto });
   });
   if (!due.length) return 0;
