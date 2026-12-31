@@ -12,6 +12,9 @@
 //                    a "sample" row to Activity_Log.
 //  "Trip Pick List"  (store visits) Cultivera "To submit" → one SUBMITTED order per stop,
 //                    est. delivery = the stop date (Josh drives them).
+//  "VMI Reorders"   (VMI stores)   Status "Approve" → one regular (paid) order per store, the
+//                    Approved qty of each line (blank = Suggested qty, 0 = leave out).
+//  "Order Owners"    (written here) Order # → salesperson and portal flag, from the same scan.
 //  "Order Releases" (written here) Order # → release day, read from Cultivera's fulfillment API
 //                    every run. OrdersLog has no release date, so the 20-day rule reads this tab.
 // Every order: all lines marked Trade Sample, not manifested, and ONE line sublotted
@@ -34,7 +37,10 @@ const SPREADSHEET_ID = process.env.CRM_SHEET_ID || '1Nrz05Rr8B1-5-2HXIXByy_pL6TH
 const ORDERS_TAB = 'Sample Orders';
 const PICK_TAB = 'Trip Pick List';
 const LOG_TAB = 'Activity_Log';
-const RELEASES_TAB = 'Order Releases';     // Order # → the day Cultivera released it (CCRS manifest upload)
+const RELEASES_TAB = 'Order Releases';
+const OWNERS_TAB = 'Order Owners';          // Order # → Cultivera salesperson + portal flag (OrdersLog has neither)
+const VMI_TAB = 'VMI Reorders';             // VMI reorder drafts; Scott sets Status "Approve" to have one submitted
+const VMI_LEAD_DAYS = 7;                    // est. delivery of an approved VMI reorder     // Order # → the day Cultivera released it (CCRS manifest upload)
 const AFTER_RELEASE_DAYS = 20;             // the 20-day rule counts from the release, never the est. delivery date
 const MAX_JOBS = parseInt(process.env.SAMPLE_MAX_JOBS || '15', 10);   // per run
 const LEAD_DAYS = 7;                                                   // est. delivery is never closer than this...
@@ -141,6 +147,27 @@ async function buildQueue(sheets) {
         idCol: pick.header.indexOf('Cultivera order #') >= 0 ? 'Cultivera order #' : 'Cultivera cart #' });
     });
   }
+  const vmi = await readTab(sheets, VMI_TAB);
+  if (vmi) {
+    const groups = {};
+    vmi.rows.forEach(r => {
+      if (r['Status'] === 'Submitting') stale.push({ tab: vmi, row: r, statusCol: 'Status' });
+      if (!/^approved?$/i.test(String(r['Status'] || '').trim())) return;
+      const k = [r['License #'], r['Last order']].join('|');
+      (groups[k] = groups[k] || []).push(r);
+    });
+    Object.keys(groups).forEach(k => {
+      const rows = groups[k], r = rows[0];
+      const lines = [];
+      rows.forEach(x => {
+        const a = String(x['Approved qty'] || '').trim();
+        const q = a === '' ? parseInt(String(x['Suggested qty'] || '0').replace(/,/g, ''), 10) : parseInt(a.replace(/,/g, ''), 10);
+        if (q > 0 && x['Product']) lines.push({ product: String(x['Product']).trim(), qty: q });
+      });
+      jobs.push({ kind: 'vmi', tab: vmi, rows, store: r['Store'], license: String(r['License #'] || '').trim(),
+        est: addDays(today(), VMI_LEAD_DAYS), lines, products: lines.map(l => l.product), statusCol: 'Status', idCol: 'Cultivera order #' });
+    });
+  }
   // Soonest delivery first, so a short run still gets the urgent ones done.
   jobs.sort((a, b) => (a.est ? a.est.getTime() : 0) - (b.est ? b.est.getTime() : 0));
   return { jobs, stale };
@@ -205,7 +232,7 @@ class Cultivera {
   }
 
   // Build page: search the strain, put 1 of the exact product in the cart.
-  async addProduct(product) {
+  async addProduct(product, qty = 1) {
     const p = this.page;
     const strain = String(product).split(' - ').pop().trim();
     const search = p.locator('input[ng-model="vm.searchText"]');
@@ -253,7 +280,7 @@ class Cultivera {
     }, product, { timeout: 8000 }).then(() => true, () => false);
     for (let attempt = 0; attempt < 2; attempt++) {
       const hit = rows.nth(await idx());   // re-find the row each time: the list may have re-rendered
-      await hit.locator('input.no-qty-input').fill('1');
+      await hit.locator('input.no-qty-input').fill(String(qty));
       await hit.locator('button.no-add-btn').click();
       if (await inCart()) return;
       await sleep(1500);
@@ -291,6 +318,23 @@ class Cultivera {
       if (!t) problems.push('missing ' + prod);
       else if (!/Trade Sample/i.test(t)) problems.push(prod + ' not marked Trade Sample');
     });
+    if (problems.length) throw new Error('Cart check failed: ' + problems.join('; '));
+  }
+
+  // Full view of a regular (paid) order: exactly these lines, none marked Trade Sample.
+  async checkPaidCart(lines) {
+    const p = this.page;
+    await p.locator('button.cvs-opt:has-text("Full view")').click();
+    await p.waitForURL(/#\/cart\/\d+/, { timeout: 20000 });
+    const items = p.locator('input[ng-model="i.selected"]');
+    const ok = await items.first().waitFor({ state: 'attached', timeout: 20000 }).then(() => true, () => false);
+    if (!ok) throw new Error('Full view showed no cart lines (url ' + p.url().replace(/^.*#/, '#') + ')');
+    await sleep(1500);
+    const rows = p.locator('tr', { has: p.locator('input[ng-model="i.selected"]') });
+    const texts = await rows.evaluateAll(els => els.map(e => (e.textContent || '').replace(/\s+/g, ' ')));
+    const problems = [];
+    if (texts.length !== lines.length) problems.push('cart has ' + texts.length + ' lines, expected ' + lines.length);
+    lines.forEach(l => { if (!texts.some(x => x.includes(l.product))) problems.push('missing ' + l.product); });
     if (problems.length) throw new Error('Cart check failed: ' + problems.join('; '));
   }
 
@@ -337,12 +381,13 @@ class Cultivera {
   }
 
   // Review Order → est. date → Submit Order. beforeSubmit() runs right before the click.
-  async submit(est, beforeSubmit) {
+  async submit(est, beforeSubmit, paid = false) {
     const p = this.page;
     await p.locator('button[ng-click="vm.reviewOrder()"]').click();
     await p.waitForURL(/review-order\/\d+/, { timeout: 20000 });
     await this.setEstDate(est, 'button.ro-save-date');
-    if (!(await this.grandTotalIsZero())) throw new Error('Grand total is not $0.00 on the review page, not submitted');
+    if (!paid && !(await this.grandTotalIsZero())) throw new Error('Grand total is not $0.00 on the review page, not submitted');
+    if (paid && (await this.grandTotalIsZero())) throw new Error('Grand total is $0.00 on a regular order, not submitted');
     await beforeSubmit();
     await p.locator('button[ng-click="vm.submitOrder()"]').click();
     const dlg = p.locator('.sweet-alert.visible');
@@ -410,6 +455,28 @@ class Cultivera {
 // recent orders and records the day each was released (its CCRS manifest upload) on the
 // "Order Releases" tab. A fulfillment id runs ~150–175 above its order #, so the scan covers
 // fulfillment ids from (newest release on file − 400 orders) to (newest order + 200).
+// Who each order belongs to: the VMI reorder drafts count only Scott Walsh's non-portal orders.
+async function recordOwners(sheets, found) {
+  let tab = await readTab(sheets, OWNERS_TAB);
+  if (!tab) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: SPREADSHEET_ID, requestBody: { requests: [{ addSheet: { properties: { title: OWNERS_TAB } } }] } });
+    await sheets.spreadsheets.values.update({ spreadsheetId: SPREADSHEET_ID, range: "'" + OWNERS_TAB + "'!A1", valueInputOption: 'RAW', requestBody: { values: [['Order #', 'Salesperson', 'Portal']] } });
+    tab = { name: OWNERS_TAB, header: ['Order #', 'Salesperson', 'Portal'], rows: [] };
+  }
+  const have = {};
+  tab.rows.forEach(r => { have[String(r['Order #']).replace(/\D/g, '')] = r; });
+  const add = [], fix = [];
+  found.forEach(([o, , rep, portal]) => {
+    const n = String(parseInt(o, 10)); if (n === 'NaN' || !rep) return;
+    const r = have[n];
+    if (!r) { add.push([n, rep, portal]); have[n] = { 'Salesperson': rep, 'Portal': portal }; }
+    else if (r._row && (r['Salesperson'] !== rep || r['Portal'] !== portal)) fix.push({ range: "'" + OWNERS_TAB + "'!B" + r._row + ':C' + r._row, values: [[rep, portal]] });
+  });
+  if (add.length) await sheets.spreadsheets.values.append({ spreadsheetId: SPREADSHEET_ID, range: "'" + OWNERS_TAB + "'!A1", valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS', requestBody: { values: add } });
+  if (fix.length) await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: SPREADSHEET_ID, requestBody: { valueInputOption: 'RAW', data: fix } });
+  log('Order Owners: ' + add.length + ' added, ' + fix.length + ' corrected');
+}
+
 async function refreshReleases(c, sheets) {
   let tab = await readTab(sheets, RELEASES_TAB);
   if (!tab) {
@@ -434,12 +501,14 @@ async function refreshReleases(c, sheets) {
     for (let f = a; f <= b; f++) ids.push(f);
     for (let i = 0; i < ids.length; i += 8) {
       await Promise.all(ids.slice(i, i + 8).map(f => $http.get('https://api-wa.cultiverapro.com/api/v1/fulfillment/order-pick-list/' + f)
-        .then(r => { const d = r.data || {}; if (d.Released && d.CCRSUploadedDate) out.push([String(d.OrderNo), d.CCRSUploadedDate]); }, () => {})));
+        .then(r => { const d = r.data || {}; if (d.OrderNo) out.push([String(d.OrderNo), d.Released && d.CCRSUploadedDate ? d.CCRSUploadedDate : '', d.SalesPersonName || '', d.IsPortalOrder ? 'yes' : 'no']); }, () => {})));
     }
     return out;
   }, [from, to]);
   const add = [];
+  await recordOwners(sheets, found);
   found.forEach(([o, up]) => {
+    if (!up) return;
     const n = parseInt(o, 10); if (!n || known[n]) return;
     const day = iso(new Date(up));            // the VM runs on Pacific time, so this is the local day
     known[n] = day; add.push([String(n), day]);
@@ -450,8 +519,37 @@ async function refreshReleases(c, sheets) {
 }
 
 // ── one job ─────────────────────────────────────────────────────────────────
+// An approved VMI reorder: a regular order at standard prices, est. delivery VMI_LEAD_DAYS out.
+async function runVmiJob(c, sheets, job, opts) {
+  const label = 'VMI reorder for ' + job.store + ' (' + job.license + ')';
+  if (!job.lines.length) throw new Error('no line has a quantity above 0');
+  const acct = await c.findAccount(job.license);
+  if (opts.dryRun) { log('DRY RUN ' + label + ': account found, would add ' + job.lines.map(l => l.qty + ' × ' + l.product).join(', ')); return; }
+  log(label + ': building cart with ' + job.lines.length + ' lines');
+  await setCells(sheets, job.tab, job.rows, { [job.statusCol]: 'Submitting' });
+  let cartId = '';
+  try {
+    cartId = await c.newCart(acct);
+    for (const l of job.lines) await c.addProduct(l.product, l.qty);
+    await c.checkPaidCart(job.lines);
+  } catch (e) {
+    let note = '';
+    if (cartId) note = await c.deleteCart(cartId).then(() => ' · the half-built cart ' + cartId + ' was deleted', () => ' · cart ' + cartId + ' is still open in Cultivera: delete it by hand');
+    e.message = String(e.message).split('\n')[0] + note;
+    e.beforeSubmit = true;
+    throw e;
+  }
+  let submitted = false;
+  const res = await c.submit(job.est, async () => { submitted = true; }, true).catch(e => { e.beforeSubmit = !submitted; e.cartId = cartId; throw e; });
+  await setCells(sheets, job.tab, job.rows, { [job.statusCol]: 'Submitted', [job.idCol]: res.orderNo,
+    Notes: stamp() + ' · submitted as approved, est. delivery ' + iso(job.est) + (res.estOk ? '' : ' (CHECK: est. date did not save)') + ' · fid ' + res.fid });
+  await appendLog(sheets, [stamp() + ':00', job.store, 'order', 'VMI reorder ' + res.orderNo + ' submitted as approved: ' +
+    job.lines.map(l => l.qty + ' × ' + l.product).join(', ') + ' · est. delivery ' + iso(job.est), 'VMI reorders', iso(job.est)]);
+  log(label + ': order ' + res.orderNo + ' submitted');
+}
+
 async function runJob(c, sheets, job, opts) {
-  const what = { order: 'Sample order', trip: 'Trip order', sublot: 'Sublot for order ' + (job.orderNo || '') };
+  const what = { order: 'Sample order', trip: 'Trip order', vmi: 'VMI reorder', sublot: 'Sublot for order ' + (job.orderNo || '') };
   const label = what[job.kind] + ' for ' + job.store + ' (' + job.license + ')';
   if (job.kind === 'sublot') {
     if (!job.fid) throw new Error('order ' + job.orderNo + ' has no fulfillment id in Notes: sublot one line by hand');
@@ -462,6 +560,7 @@ async function runJob(c, sheets, job, opts) {
     return;
   }
   if (!job.license) throw new Error('No license on file');
+  if (job.kind === 'vmi') return runVmiJob(c, sheets, job, opts);
   if (job.kind === 'order') {   // never trust a queued row blindly: the trigger order must be released 20+ days ago
     const n = parseInt(String(job.trigger || '').replace(/\D/g, ''), 10);
     const rel = opts.releases && parseDay(opts.releases[n]);
@@ -555,7 +654,7 @@ async function run(opts) {
         }
         const status = e.beforeSubmit === false ? 'Check Cultivera' : 'Error';
         await setCells(sheets, job.tab, job.rows, { [job.statusCol]: status,
-          Notes: stamp() + ' · ' + e.message + (e.beforeSubmit === false ? ' · the submit was clicked: look in Cultivera before setting this back' : ' · set back to "To submit" to retry') }).catch(() => {});
+          Notes: stamp() + ' · ' + e.message + (e.beforeSubmit === false ? ' · the submit was clicked: look in Cultivera before setting this back' : ' · set back to "' + (job.kind === 'vmi' ? 'Approve' : 'To submit') + '" to retry') }).catch(() => {});
       }
     }
   } finally { await browser.close(); }

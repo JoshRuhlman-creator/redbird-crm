@@ -127,6 +127,7 @@ function runTripPlanner(opts) {
     _tpLogDelivered(ctx, rows);
     _tpWritePlan(ss, rows);
     try { runSampleReorders(ctx); } catch (e) { Logger.log('Sample orders: ' + e); }
+    try { runVmiReorders(ctx); } catch (e) { Logger.log('VMI reorders: ' + e); }
     _tpFlushCaches(ctx);
   } finally { lock.releaseLock(); }
 }
@@ -955,4 +956,150 @@ function runSampleReorders(ctx) {
   });
   sh.getRange(sh.getLastRow() + 1, 1, out.length, SAMPLE_ORDERS_COLS.length).setValues(out);
   return due.length;
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// VMI REORDERS — draft reorders for stores whose orders Scott Walsh builds (VMI)
+//
+// A VMI order: Cultivera salesperson Scott Walsh, not a Cultivera Market (portal) order,
+// not a sample, over $0, with packaged (non-bulk) lines. The "Order Owners" tab, kept by
+// the VM job from Cultivera, says who each order belongs to (OrdersLog doesn't).
+// An active VMI store has 2+ VMI orders and its last within VMI.activeDays.
+// Its cadence is the median gap between its last VMI.gaps order dates; it is due on its last
+// order (any kind but samples) + cadence. VMI.draftLeadDays before that, one draft per store
+// lands on "VMI Reorders": one row per product it bought in its last VMI.basisOrders VMI orders.
+// Suggested qty is its usual order (average units per order over those orders), a stand-in
+// until WSLCB sell-through data is loaded. Scott fills Approved qty (blank = suggested,
+// 0 = leave out) and sets Status to Approve on the store's rows; the VM job then submits
+// the order in Cultivera. Upsell is a suggestion only: nothing is added for it.
+// ══════════════════════════════════════════════════════════════════════════════
+var VMI = {
+  rep:            'Scott Walsh',
+  activeDays:     90,
+  gaps:           6,
+  basisOrders:    3,
+  draftLeadDays:  3,
+  sameRestockDays: 5,       // orders this close together are one restock when working out cadence
+  upsellShare:    0.25,     // a category at least this share of active VMI stores buys
+  qtyBasis:       'Usual order (avg of last 3 VMI orders) · stand-in until WSLCB sell-through'
+};
+var VMI_TAB = 'VMI Reorders';
+var VMI_COLS = ['Created', 'Store', 'License #', 'Due date', 'Cadence (days)', 'Last order', 'Last order date', 'Product',
+  'Suggested qty', 'Qty basis', 'In stock', 'Approved qty', 'Status', 'Cultivera order #', 'Upsell (suggestion only)', 'Notes'];
+var ORDER_OWNERS_TAB = 'Order Owners';
+
+function _vmiCategory(p) {
+  var s = String(p || '').toLowerCase();
+  if (/bulk/.test(s)) return null;
+  if (/disposable/.test(s)) return 'Disposable vape';
+  if (/cart/.test(s)) return 'Vape cart';
+  if (/infused/.test(s)) return 'Infused preroll';
+  if (/rosin/.test(s)) return 'Rosin';
+  if (/^10pk/.test(s)) return '10pk preroll';
+  if (/^5pk/.test(s)) return '5pk preroll';
+  if (/^2pk/.test(s)) return '2pk preroll';
+  if (/preroll/.test(s)) return '1g preroll';
+  if (/micro/.test(s)) return '14g micro buds';
+  var m = s.match(/0?(\d+\.\d) gram - flower/);
+  if (m) return ({ '3.5': '3.5g flower', '7.0': '7g flower', '14.0': '14g flower', '28.0': '28g flower' })[m[1]] || (m[1] + 'g flower');
+  return 'Other';
+}
+
+function runVmiReorders(ctx) {
+  var ss = ctx.ss, today = ctx.today;
+  var owners = {};
+  _tpReadTab(ss, ORDER_OWNERS_TAB).forEach(function (r) {
+    var n = String(r['Order #'] || '').replace(/\D/g, '');
+    if (n) owners[n] = { rep: String(r['Salesperson'] || '').trim(), portal: /^(yes|true|1)$/i.test(String(r['Portal'] || '')) };
+  });
+  if (!Object.keys(owners).length) return 0;
+
+  // Orders from OrdersLog, line by line
+  var orders = {};
+  _tpReadTab(ss, 'OrdersLog').forEach(function (r) {
+    var id = String(r['Order #'] || ''), n = id.replace(/\D/g, ''), lic = String(r['License #'] || '').trim();
+    if (!n || !lic) return;
+    var o = orders[n] || (orders[n] = { n: n, id: id, lic: lic, client: String(r['Client'] || ''), sd: _tpParseDay(r['Submitted Date']), lines: [], sample: true });
+    var smp = /^(true|yes|y|1|sample)/i.test(String(r['Sample'] || ''));
+    if (!smp) o.sample = false;
+    o.lines.push({ product: String(r['Product'] || '').trim(), units: parseFloat(String(r['Units'] || '0').replace(/,/g, '')) || 0,
+      amt: parseFloat(String(r['Line Total'] || '0').replace(/[$,]/g, '')) || 0, sample: smp });
+  });
+  var byStore = {}, lastAny = {};
+  Object.keys(orders).forEach(function (n) {
+    var o = orders[n];
+    if (o.sample || !o.sd) return;
+    var pk = o.lines.filter(function (l) { return !l.sample && _vmiCategory(l.product); });
+    var total = pk.reduce(function (a, l) { return a + l.amt; }, 0);
+    if (!(total > 0)) return;
+    if (!lastAny[o.lic] || o.sd > lastAny[o.lic].sd || (+o.sd === +lastAny[o.lic].sd && +o.n > +lastAny[o.lic].n)) lastAny[o.lic] = o;
+    var own = owners[n];
+    if (!own || own.rep !== VMI.rep || own.portal) return;
+    o.pk = pk;
+    (byStore[o.lic] = byStore[o.lic] || []).push(o);
+  });
+
+  // Active VMI stores and what they buy
+  var active = [], catStores = {};
+  Object.keys(byStore).forEach(function (lic) {
+    var os = byStore[lic].sort(function (a, b) { return a.sd - b.sd || a.n - b.n; });
+    var last = os[os.length - 1];
+    if (os.length < 2 || (today - last.sd) / 86400000 > VMI.activeDays) return;
+    // Orders a few days apart (a split or a top-up) count as one restock.
+    var days = [];
+    os.forEach(function (o) { var t = +o.sd; if (!days.length || (t - days[days.length - 1]) / 86400000 > VMI.sameRestockDays) days.push(t); });
+    var gaps = [];
+    for (var i = 1; i < days.length; i++) gaps.push(Math.round((days[i] - days[i - 1]) / 86400000));
+    gaps = gaps.slice(-VMI.gaps);
+    if (!gaps.length) return;
+    var sorted = gaps.slice().sort(function (a, b) { return a - b; }), mid = Math.floor(sorted.length / 2);
+    var cadence = Math.round(sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
+    var cats = {};
+    os.forEach(function (o) { o.pk.forEach(function (l) { cats[_vmiCategory(l.product)] = true; }); });
+    Object.keys(cats).forEach(function (c) { catStores[c] = (catStores[c] || 0) + 1; });
+    active.push({ lic: lic, os: os, cadence: cadence, cats: cats });
+  });
+  if (!active.length) return 0;
+
+  // Packaged stock for sale, by product
+  var stock = {};
+  _tpReadTab(ss, 'Inventory').forEach(function (r) {
+    if (TRIP.sellableRooms.indexOf(String(r['Room']).trim()) < 0) return;
+    var p = String(r['Product'] || '').trim();
+    stock[p] = (stock[p] || 0) + (parseFloat(String(r['Units For Sale'] || '0').replace(/,/g, '')) || 0);
+  });
+
+  var sh = ss.getSheetByName(VMI_TAB);
+  if (!sh) sh = ss.insertSheet(VMI_TAB);
+  if (sh.getLastRow() === 0) { sh.appendRow(VMI_COLS); sh.setFrozenRows(1); }
+  var drafted = {};
+  _tpReadTab(ss, VMI_TAB).forEach(function (r) { drafted[String(r['License #']).trim() + '|' + String(r['Last order']).replace(/\D/g, '')] = true; });
+
+  var stamp = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd HH:mm');
+  var fmt = function (d) { return Utilities.formatDate(d, ctx.tz, 'yyyy-MM-dd'); };
+  var out = [];
+  active.forEach(function (s) {
+    var last = lastAny[s.lic];                       // the store's newest order of any kind resets the clock
+    var due = _tpAddDays(last.sd, s.cadence);
+    if (_tpAddDays(today, VMI.draftLeadDays) < due) return;
+    if (drafted[s.lic + '|' + last.n]) return;
+    var basis = s.os.slice(-VMI.basisOrders), units = {};
+    basis.forEach(function (o) { o.pk.forEach(function (l) { units[l.product] = (units[l.product] || 0) + l.units; }); });
+    var acct = _tpAcctByLicense(ctx, s.lic);
+    var name = acct ? acct.name : s.os[s.os.length - 1].client;
+    var upsell = Object.keys(catStores).filter(function (c) { return c !== 'Other' && !s.cats[c] && catStores[c] / active.length >= VMI.upsellShare; })
+      .sort(function (a, b) { return catStores[b] - catStores[a]; }).slice(0, 2)
+      .map(function (c) { return c + ' (' + Math.round(100 * catStores[c] / active.length) + '% of VMI stores buy it)'; }).join(' · ');
+    var all = Object.keys(units).sort(function (a, b) { return units[b] - units[a]; });
+    var prods = all.filter(function (p) { return (stock[p] || 0) > 0; });           // only what can ship now
+    var gone = all.length - prods.length;
+    prods.forEach(function (p, i) {
+      out.push([stamp, name, s.lic, fmt(due), s.cadence, last.id, fmt(last.sd), p, Math.max(1, Math.round(units[p] / basis.length)), VMI.qtyBasis,
+        Math.round(stock[p] || 0), '', 'Draft', '', i === 0 ? upsell : '',
+        i === 0 && gone ? gone + ' product(s) from its last ' + basis.length + ' orders are out of stock and left off' : '']);
+    });
+  });
+  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, VMI_COLS.length).setValues(out);
+  return out.length;
 }
