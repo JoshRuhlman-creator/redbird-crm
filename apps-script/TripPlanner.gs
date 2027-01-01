@@ -1101,9 +1101,10 @@ function runVmiReorders(ctx) {
         Object.keys(sizeCol).forEach(function (z) { if (sizeCol[z] >= 0) units[z] = Math.round(num(r[sizeCol[z]]) * left); });
         (pipe.flower[key] = pipe.flower[key] || []).push({ week: week, stage: fs, units: units, packed: packed > 0 });
       }
-      if (js && js !== 'Done' && js !== '—' && js !== '-' && !/in \d+\/\d+'s lot/i.test(js)) {   // a lot folded into another week's is listed there
-        var g = /^@/.test(js) ? num(r[col('Joint material sent g')]) : num(r[col('Joints g')]);
-        if (/^(Back|Labeling)/i.test(js)) g = Math.max(0, num(r[col('Joints back g')]) - num(r[col('Joints labeled g')]));
+      // Joints count only once they're back from the toll processor (Back or Labeling). Earlier
+      // stages (material pending/ready, ready to manifest, at the toll processor) are left out.
+      if (/^(Back|Labeling)/i.test(js)) {
+        var g = Math.max(0, num(r[col('Joints back g')]) - num(r[col('Joints labeled g')]));
         (pipe.joint[key] = pipe.joint[key] || []).push({ week: week, stage: js.replace(/\s*·\s*$/, ''), g: g });
       }
     });
