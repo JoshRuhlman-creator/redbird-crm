@@ -990,13 +990,15 @@ var VMI = {
   basisOrders:    3,
   draftLeadDays:  3,
   sameRestockDays: 5,       // orders this close together are one restock when working out cadence
-  upsellShare:    0.25      // a category at least this share of active VMI stores buys
+  upsellShare:    0.25,     // a category at least this share of active VMI stores buys
+  // Not yet converted: bulk lots and finished goods still on their way to Packaged Inventory.
+  pipelineRooms:  ['1: Trim Ready', '2: Package Ready', '3. Post Package', '5: D/T Ready']
   // Suggested qty basis (the note on that header says it): usual order, avg of last 3 VMI orders,
   // a stand-in until WSLCB sell-through data loads.
 };
 var VMI_TAB = 'VMI Reorders';
 // Action columns first (what Scott reads and fills in), store details after.
-var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'In stock', 'Due date', 'Cadence (days)',
+var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'In stock', 'In pipeline', 'Due date', 'Cadence (days)',
   'Last order', 'Last order date', 'Upsell (suggestion only)', 'Notes', 'Cultivera order #', 'Created'];
 var ORDER_OWNERS_TAB = 'Order Owners';
 
@@ -1081,6 +1083,32 @@ function runVmiReorders(ctx) {
     stock[p] = (stock[p] || 0) + (parseFloat(String(r['Units For Sale'] || '0').replace(/,/g, '')) || 0);
   });
 
+  // What's on its way: bulk material by strain (grams) and finished goods not yet in a sellable room.
+  var pipe = { flower: {}, joint: {}, infused: {}, exact: {} };
+  _tpReadTab(ss, 'Inventory').forEach(function (r) {
+    var room = String(r['Room']).trim();
+    if (VMI.pipelineRooms.indexOf(room) < 0) return;
+    var p = String(r['Product'] || '').trim(), qty = parseFloat(String(r['Units in Stocks'] || r['Units For Sale'] || '0').replace(/,/g, '')) || 0;
+    if (!(qty > 0)) return;
+    var m = p.match(/^Bulk (Flower|Joint Material|Infused Preroll)\s*-\s*(.+)$/i), bucket, key;
+    if (m) { bucket = /flower/i.test(m[1]) ? pipe.flower : /joint/i.test(m[1]) ? pipe.joint : pipe.infused; key = _tpStrainKey(m[2]); }
+    else { bucket = pipe.exact; key = p; }
+    var b = bucket[key] || (bucket[key] = {});
+    b[room] = (b[room] || 0) + qty;
+  });
+  var pipelineFor = function (product) {
+    var strain = _tpStrainKey(product.split(' - ').pop()), c = _vmiCategory(product), hits = [];
+    var add = function (src, unit, label) {
+      if (!src) return;
+      Object.keys(src).forEach(function (room) { hits.push((label ? label + ' ' : '') + Math.round(src[room]).toLocaleString('en-US') + ' ' + unit + ' in ' + room); });
+    };
+    add(pipe.exact[product], 'units', '');
+    if (/flower|micro/i.test(c)) add(pipe.flower[strain], 'g', 'Bulk flower');
+    else if (/infused/i.test(c)) add(pipe.infused[strain], 'units', 'Bulk infused');
+    else if (/preroll/i.test(c)) add(pipe.joint[strain], 'g', 'Joint material');
+    return hits.join(' · ');
+  };
+
   var sh = ss.getSheetByName(VMI_TAB);
   if (!sh) sh = ss.insertSheet(VMI_TAB);
   if (sh.getLastRow() === 0) { sh.getRange(1, 1, 1, VMI_COLS.length).setValues([VMI_COLS]); sh.setFrozenRows(1); }
@@ -1106,12 +1134,13 @@ function runVmiReorders(ctx) {
       .sort(function (a, b) { return catStores[b] - catStores[a]; }).slice(0, 2)
       .map(function (c) { return c + ' (' + Math.round(100 * catStores[c] / active.length) + '% of VMI stores buy it)'; }).join(' · ');
     var all = Object.keys(units).sort(function (a, b) { return units[b] - units[a]; });
-    var prods = all.filter(function (p) { return (stock[p] || 0) > 0; });           // only what can ship now
+    // Keep what can ship now, and what is out of stock but on its way (bulk or finished goods not yet converted).
+    var prods = all.filter(function (p) { return (stock[p] || 0) > 0 || pipelineFor(p); });
     var gone = all.length - prods.length;
     prods.forEach(function (p, i) {
-      out.push(['Draft', name, s.lic, p, Math.max(1, Math.round(units[p] / basis.length)), '', Math.round(stock[p] || 0),
+      out.push(['Draft', name, s.lic, p, Math.max(1, Math.round(units[p] / basis.length)), '', Math.round(stock[p] || 0), pipelineFor(p),
         fmt(due), s.cadence, last.id, fmt(last.sd), i === 0 ? upsell : '',
-        i === 0 && gone ? gone + ' product(s) from its last ' + basis.length + ' orders are out of stock and left off' : '', '', stamp]);
+        i === 0 && gone ? gone + ' product(s) from its last ' + basis.length + ' orders are out of stock with nothing in the pipeline, left off' : '', '', stamp]);
     });
   });
   if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, VMI_COLS.length).setValues(out);
