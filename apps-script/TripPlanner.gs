@@ -990,12 +990,14 @@ var VMI = {
   basisOrders:    3,
   draftLeadDays:  3,
   sameRestockDays: 5,       // orders this close together are one restock when working out cadence
-  upsellShare:    0.25,     // a category at least this share of active VMI stores buys
-  qtyBasis:       'Usual order (avg of last 3 VMI orders) · stand-in until WSLCB sell-through'
+  upsellShare:    0.25      // a category at least this share of active VMI stores buys
+  // Suggested qty basis (the note on that header says it): usual order, avg of last 3 VMI orders,
+  // a stand-in until WSLCB sell-through data loads.
 };
 var VMI_TAB = 'VMI Reorders';
-var VMI_COLS = ['Created', 'Store', 'License #', 'Due date', 'Cadence (days)', 'Last order', 'Last order date', 'Product',
-  'Suggested qty', 'Qty basis', 'In stock', 'Approved qty', 'Status', 'Cultivera order #', 'Upsell (suggestion only)', 'Notes'];
+// Action columns first (what Scott reads and fills in), store details after.
+var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'In stock', 'Due date', 'Cadence (days)',
+  'Last order', 'Last order date', 'Upsell (suggestion only)', 'Notes', 'Cultivera order #', 'Created'];
 var ORDER_OWNERS_TAB = 'Order Owners';
 
 function _vmiCategory(p) {
@@ -1082,6 +1084,8 @@ function runVmiReorders(ctx) {
   var sh = ss.getSheetByName(VMI_TAB);
   if (!sh) sh = ss.insertSheet(VMI_TAB);
   if (sh.getLastRow() === 0) { sh.getRange(1, 1, 1, VMI_COLS.length).setValues([VMI_COLS]); sh.setFrozenRows(1); }
+  var head = sh.getRange(1, 1, 1, VMI_COLS.length).getValues()[0].map(String);
+  if (head.join('|') !== VMI_COLS.join('|')) { Logger.log('VMI Reorders: header does not match the expected columns, nothing written'); return 0; }
   var drafted = {};
   _tpReadTab(ss, VMI_TAB).forEach(function (r) { drafted[String(r['License #']).trim() + '|' + String(r['Last order']).replace(/\D/g, '')] = true; });
 
@@ -1104,9 +1108,9 @@ function runVmiReorders(ctx) {
     var prods = all.filter(function (p) { return (stock[p] || 0) > 0; });           // only what can ship now
     var gone = all.length - prods.length;
     prods.forEach(function (p, i) {
-      out.push([stamp, name, s.lic, fmt(due), s.cadence, last.id, fmt(last.sd), p, Math.max(1, Math.round(units[p] / basis.length)), VMI.qtyBasis,
-        Math.round(stock[p] || 0), '', 'Draft', '', i === 0 ? upsell : '',
-        i === 0 && gone ? gone + ' product(s) from its last ' + basis.length + ' orders are out of stock and left off' : '']);
+      out.push(['Draft', name, s.lic, p, Math.max(1, Math.round(units[p] / basis.length)), '', Math.round(stock[p] || 0),
+        fmt(due), s.cadence, last.id, fmt(last.sd), i === 0 ? upsell : '',
+        i === 0 && gone ? gone + ' product(s) from its last ' + basis.length + ' orders are out of stock and left off' : '', '', stamp]);
     });
   });
   if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, VMI_COLS.length).setValues(out);
