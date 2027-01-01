@@ -1111,15 +1111,18 @@ function runVmiReorders(ctx) {
       var key = _tpStrainKey(strain), wk = r[col('Week Of')];
       var week = 'wk of ' + (wk instanceof Date ? Utilities.formatDate(wk, ctx.tz, 'M/d') : String(wk).replace(/^\d{4}-0?(\d+)-0?(\d+).*/, '$1/$2'));
       var fs = String(r[col('Flower status')] || '').trim(), js = String(r[col('Joints status')] || '').trim();
-      if (fs && fs !== 'Done') {
+      // Flower and micro buds count from packaging on: Packing %, Packed · COA pending, COA in ·
+      // ready to label, Labeling %. Drying, bucking and trim don't count yet.
+      if (/^(Packing|Packed|COA|Labeling)/i.test(fs)) {
         var packed = num(r[col('Packed g (used)')]), labeled = num(r[col('Labeled g')]);
         var left = packed > 0 ? Math.max(0, 1 - labeled / packed) : 1, units = {};
         Object.keys(sizeCol).forEach(function (z) { if (sizeCol[z] >= 0) units[z] = Math.round(num(r[sizeCol[z]]) * left); });
         (pipe.flower[key] = pipe.flower[key] || []).push({ week: week, stage: fs, units: units, packed: packed > 0 });
       }
-      // Joints count only once they're back from the toll processor (Back or Labeling). Earlier
-      // stages (material pending/ready, ready to manifest, at the toll processor) are left out.
-      if (/^(Back|Labeling)/i.test(js)) {
+      // Joints count only once they're in labeling. Earlier stages (material pending/ready, ready to
+      // manifest, at the toll processor, back but not labeling) are left out. Infused prerolls, vapes
+      // and rosin never count from here: they must be in stock.
+      if (/^Labeling/i.test(js)) {
         var g = Math.max(0, num(r[col('Joints back g')]) - num(r[col('Joints labeled g')]));
         (pipe.joint[key] = pipe.joint[key] || []).push({ week: week, stage: js.replace(/\s*·\s*$/, ''), g: g });
       }
