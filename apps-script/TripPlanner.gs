@@ -991,8 +991,7 @@ var VMI = {
   draftLeadDays:  3,
   sameRestockDays: 5,       // orders this close together are one restock when working out cadence
   upsellShare:    0.25,     // a category at least this share of active VMI stores buys
-  // Not yet converted: bulk lots and finished goods still on their way to Packaged Inventory.
-  pipelineRooms:  ['1: Trim Ready', '2: Package Ready', '3. Post Package', '5: D/T Ready']
+  processingTab:  'Status Data'   // Processing 2.0 tab the In pipeline column comes from
   // Suggested qty basis (the note on that header says it): usual order, avg of last 3 VMI orders,
   // a stand-in until WSLCB sell-through data loads.
 };
@@ -1083,30 +1082,45 @@ function runVmiReorders(ctx) {
     stock[p] = (stock[p] || 0) + (parseFloat(String(r['Units For Sale'] || '0').replace(/,/g, '')) || 0);
   });
 
-  // What's on its way: bulk material by strain (grams) and finished goods not yet in a sellable room.
-  var pipe = { flower: {}, joint: {}, infused: {}, exact: {} };
-  _tpReadTab(ss, 'Inventory').forEach(function (r) {
-    var room = String(r['Room']).trim();
-    if (VMI.pipelineRooms.indexOf(room) < 0) return;
-    var p = String(r['Product'] || '').trim(), qty = parseFloat(String(r['Units in Stocks'] || r['Units For Sale'] || '0').replace(/,/g, '')) || 0;
-    if (!(qty > 0)) return;
-    var m = p.match(/^Bulk (Flower|Joint Material|Infused Preroll)\s*-\s*(.+)$/i), bucket, key;
-    if (m) { bucket = /flower/i.test(m[1]) ? pipe.flower : /joint/i.test(m[1]) ? pipe.joint : pipe.infused; key = _tpStrainKey(m[2]); }
-    else { bucket = pipe.exact; key = p; }
-    var b = bucket[key] || (bucket[key] = {});
-    b[room] = (b[room] || 0) + qty;
-  });
+  // What's on its way, from Processing 2.0's "Status Data" (one row per harvest): flower not yet
+  // labeled (by package size) and joint material not yet back and labeled, by strain.
+  var pipe = { flower: {}, joint: {} };
+  try {
+    var st = SpreadsheetApp.openById(MARKET_PROCESSING_ID).getSheetByName(VMI.processingTab).getDataRange().getValues();
+    var hd = st[0].map(String), col = function (n) { return hd.indexOf(n); };
+    var num = function (v) { return parseFloat(String(v === undefined ? '' : v).replace(/[,g ]/g, '')) || 0; };
+    var sizeCol = { '3.5g': col('3.5g'), '7g': col('7g'), '14g': col('14g'), '28g': col('28g') };
+    st.slice(1).forEach(function (r) {
+      var strain = String(r[col('Strain')] || '').trim(); if (!strain) return;
+      var key = _tpStrainKey(strain), wk = r[col('Week Of')];
+      var week = 'wk of ' + (wk instanceof Date ? Utilities.formatDate(wk, ctx.tz, 'M/d') : String(wk).replace(/^\d{4}-0?(\d+)-0?(\d+).*/, '$1/$2'));
+      var fs = String(r[col('Flower status')] || '').trim(), js = String(r[col('Joints status')] || '').trim();
+      if (fs && fs !== 'Done') {
+        var packed = num(r[col('Packed g (used)')]), labeled = num(r[col('Labeled g')]);
+        var left = packed > 0 ? Math.max(0, 1 - labeled / packed) : 1, units = {};
+        Object.keys(sizeCol).forEach(function (z) { if (sizeCol[z] >= 0) units[z] = Math.round(num(r[sizeCol[z]]) * left); });
+        (pipe.flower[key] = pipe.flower[key] || []).push({ week: week, stage: fs, units: units, packed: packed > 0 });
+      }
+      if (js && js !== 'Done' && js !== '—' && js !== '-' && !/in \d+\/\d+'s lot/i.test(js)) {   // a lot folded into another week's is listed there
+        var g = /^@/.test(js) ? num(r[col('Joint material sent g')]) : num(r[col('Joints g')]);
+        if (/^(Back|Labeling)/i.test(js)) g = Math.max(0, num(r[col('Joints back g')]) - num(r[col('Joints labeled g')]));
+        (pipe.joint[key] = pipe.joint[key] || []).push({ week: week, stage: js.replace(/\s*·\s*$/, ''), g: g });
+      }
+    });
+  } catch (e) { Logger.log('VMI reorders: Processing 2.0 not readable: ' + e); }
   var pipelineFor = function (product) {
-    var strain = _tpStrainKey(product.split(' - ').pop()), c = _vmiCategory(product), hits = [];
-    var add = function (src, unit, label) {
-      if (!src) return;
-      Object.keys(src).forEach(function (room) { hits.push((label ? label + ' ' : '') + Math.round(src[room]).toLocaleString('en-US') + ' ' + unit + ' in ' + room); });
-    };
-    add(pipe.exact[product], 'units', '');
-    if (/flower|micro/i.test(c)) add(pipe.flower[strain], 'g', 'Bulk flower');
-    else if (/infused/i.test(c)) add(pipe.infused[strain], 'units', 'Bulk infused');
-    else if (/preroll/i.test(c)) add(pipe.joint[strain], 'g', 'Joint material');
-    return hits.join(' · ');
+    var key = _tpStrainKey(product.split(' - ').pop()), c = _vmiCategory(product), out = [];
+    if (/flower|micro/i.test(c)) {
+      var z = /micro/i.test(c) ? '14g' : (String(product).match(/^0?(\d+(?:\.\d)?) Gram/) || [])[1];
+      z = z === '3.5' ? '3.5g' : z === '7.0' || z === '7' ? '7g' : z === '14.0' ? '14g' : z === '28.0' ? '28g' : z;
+      (pipe.flower[key] || []).forEach(function (h) {
+        var u = h.units[z];
+        out.push(h.week + ': ' + h.stage + (h.packed && u ? ', ~' + u.toLocaleString('en-US') + ' × ' + z + ' to label' : ''));
+      });
+    } else if (/preroll/i.test(c) && !/infused/i.test(c)) {
+      (pipe.joint[key] || []).forEach(function (h) { out.push(h.week + ': joints ' + h.stage + (h.g && !/\d,?\d* g/.test(h.stage) ? ' (' + Math.round(h.g).toLocaleString('en-US') + ' g)' : '')); });
+    }
+    return out.join(' · ');
   };
 
   var sh = ss.getSheetByName(VMI_TAB);
