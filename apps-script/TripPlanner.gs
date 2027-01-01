@@ -1126,7 +1126,7 @@ function runVmiReorders(ctx) {
       // Joints count once material is at the toll processor or later (@<processor>, Back, Labeling):
       // the material sent, less joints already labeled. Material pending/ready and ready to manifest
       // are left out. Infused prerolls, vapes and rosin never count from here: they must be in stock.
-      if (/(^|·\s*)@|^(Back|Labeling)/i.test(js)) {
+      if (/^(@|Back|Labeling)/i.test(js)) {   // the status itself must read @<processor>, not "Ready to Manifest … · @Toll"
         var g = Math.max(0, num(r[col('Joint material sent g')]) - num(r[col('Joints labeled g')]));
         (pipe.joint[key] = pipe.joint[key] || []).push({ week: week, stage: js.replace(/\s*·\s*$/, ''), g: g, g0: g });
       }
