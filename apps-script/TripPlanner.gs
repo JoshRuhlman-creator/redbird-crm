@@ -1121,14 +1121,14 @@ function runVmiReorders(ctx) {
         // Past packing the sizes are set, so only the units of each size still to label count.
         var packing = /^Packing/i.test(fs);
         var gramsLeft = packing ? Math.max(0, num(r[col('Bucked g')]) - num(r[col('Joints g')]) - packed) : 0;
-        (pipe.flower[key] = pipe.flower[key] || []).push({ week: week, stage: fs, units: units, packed: packed > 0, packing: packing, grams: gramsLeft });
+        (pipe.flower[key] = pipe.flower[key] || []).push({ week: week, stage: fs, units: units, units0: JSON.parse(JSON.stringify(units)), packed: packed > 0, packing: packing, grams: gramsLeft });
       }
       // Joints count once material is at the toll processor or later (@<processor>, Back, Labeling):
       // the material sent, less joints already labeled. Material pending/ready and ready to manifest
       // are left out. Infused prerolls, vapes and rosin never count from here: they must be in stock.
       if (/(^|·\s*)@|^(Back|Labeling)/i.test(js)) {
         var g = Math.max(0, num(r[col('Joint material sent g')]) - num(r[col('Joints labeled g')]));
-        (pipe.joint[key] = pipe.joint[key] || []).push({ week: week, stage: js.replace(/\s*·\s*$/, ''), g: g });
+        (pipe.joint[key] = pipe.joint[key] || []).push({ week: week, stage: js.replace(/\s*·\s*$/, ''), g: g, g0: g });
       }
     });
   } catch (e) { Logger.log('VMI reorders: Processing 2.0 not readable: ' + e); }
@@ -1138,11 +1138,11 @@ function runVmiReorders(ctx) {
       var z = /micro/i.test(c) ? '14g' : (String(product).match(/^0?(\d+(?:\.\d)?) Gram/) || [])[1];
       z = z === '3.5' ? '3.5g' : z === '7.0' || z === '7' ? '7g' : z === '14.0' ? '14g' : z === '28.0' ? '28g' : z;
       (pipe.flower[key] || []).forEach(function (h) {
-        var u = h.units[z];
+        var u = h.units0[z];
         out.push(h.week + ': ' + h.stage + (h.packed && u ? ', ~' + u.toLocaleString('en-US') + ' × ' + z + ' to label' : ''));
       });
     } else if (/preroll/i.test(c) && !/infused/i.test(c)) {
-      (pipe.joint[key] || []).forEach(function (h) { out.push(h.week + ': joints ' + h.stage + (h.g && !/\d,?\d* g/.test(h.stage) ? ' (' + Math.round(h.g).toLocaleString('en-US') + ' g)' : '')); });
+      (pipe.joint[key] || []).forEach(function (h) { out.push(h.week + ': joints ' + h.stage + (h.g0 && !/\d,?\d* g/.test(h.stage) ? ' (' + Math.round(h.g0).toLocaleString('en-US') + ' g)' : '')); });
     }
     return out.join(' · ');
   };
