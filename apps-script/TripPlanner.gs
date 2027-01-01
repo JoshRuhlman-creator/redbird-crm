@@ -1099,8 +1099,9 @@ function runVmiReorders(ctx) {
     if (drafted[s.lic + '|' + last.n]) return;
     var basis = s.os.slice(-VMI.basisOrders), units = {};
     basis.forEach(function (o) { o.pk.forEach(function (l) { units[l.product] = (units[l.product] || 0) + l.units; }); });
-    var acct = _tpAcctByLicense(ctx, s.lic);
-    var name = acct ? acct.name : s.os[s.os.length - 1].client;
+    // The store's current name in Cultivera (its newest order), not the CRM account name, which can be stale.
+    var name = String(last.client || s.os[s.os.length - 1].client || '').trim();
+    if (!name) { var acct = _tpAcctByLicense(ctx, s.lic); name = acct ? acct.name : s.lic; }
     var upsell = Object.keys(catStores).filter(function (c) { return c !== 'Other' && !s.cats[c] && catStores[c] / active.length >= VMI.upsellShare; })
       .sort(function (a, b) { return catStores[b] - catStores[a]; }).slice(0, 2)
       .map(function (c) { return c + ' (' + Math.round(100 * catStores[c] / active.length) + '% of VMI stores buy it)'; }).join(' · ');
