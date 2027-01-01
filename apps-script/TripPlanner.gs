@@ -1049,6 +1049,12 @@ function runVmiReorders(ctx) {
     o.lines.push({ product: String(r['Product'] || '').trim(), units: parseFloat(String(r['Units'] || '0').replace(/,/g, '')) || 0,
       amt: parseFloat(String(r['Line Total'] || '0').replace(/[$,]/g, '')) || 0, sample: smp });
   });
+  // Package sizes each store has bought before (any order, any rep): substitutes stay inside these.
+  var storePkgs = {};
+  Object.keys(orders).forEach(function (n) {
+    var o = orders[n];
+    o.lines.forEach(function (l) { if (!l.sample && l.amt > 0) (storePkgs[o.lic] = storePkgs[o.lic] || {})[_vmiFormat(l.product)] = true; });
+  });
   // Latest price any store paid per unit, for a substitute this store has never bought.
   var anyPrice = {};
   Object.keys(orders).sort(function (a, b) { return a - b; }).forEach(function (n) {
@@ -1233,11 +1239,12 @@ function runVmiReorders(ctx) {
         lines.push({ p: c, qty: q, price: price[c] || price[p] || '', note: 'Substitute for ' + p.split(' - ').pop() + (onDraftBase[p] ? ' (short)' : ' (out of stock)') });
       });
       // Nothing left in that package: make up the same dollar value from another size in the same
-      // family (flower ↔ micro buds, prerolls of any count; not infused, vapes or rosin), same strain first.
+      // family (flower ↔ micro buds, prerolls of any count; not infused, vapes or rosin), same strain
+      // first, but only in a package size this store has bought before.
       var unitP = price[p] || anyPrice[p] || 0, fam = _vmiFamily(p), strain = p.split(' - ').pop().toLowerCase().trim();
       if (want > 0 && unitP > 0 && fam) {
         var val = want * unitP;
-        Object.keys(left).filter(function (c) { return !onDraft[c] && left[c] > 0 && _vmiFamily(c) === fam && (price[c] || anyPrice[c]); })
+        Object.keys(left).filter(function (c) { return !onDraft[c] && left[c] > 0 && _vmiFamily(c) === fam && (storePkgs[s.lic] || {})[_vmiFormat(c)] && (price[c] || anyPrice[c]); })
           .sort(function (a, b) {
             var sa = a.split(' - ').pop().toLowerCase().trim() === strain ? 1 : 0, sb = b.split(' - ').pop().toLowerCase().trim() === strain ? 1 : 0;
             return sb - sa || left[b] - left[a];
@@ -1246,7 +1253,7 @@ function runVmiReorders(ctx) {
             if (val <= 0.01) return;
             var cp = price[c] || anyPrice[c], q = Math.min(Math.ceil(val / cp), Math.floor(left[c])); if (q <= 0) return;
             left[c] -= q; val -= q * cp; onDraft[c] = true;
-            lines.push({ p: c, qty: q, price: cp, note: 'Substitute for ' + p + (onDraftBase[p] ? ' (short' : ' (out of stock') + ', different size)' + (price[c] ? '' : ' · store has not bought this; price from another store') });
+            lines.push({ p: c, qty: q, price: cp, note: 'Substitute for ' + p + (onDraftBase[p] ? ' (short' : ' (out of stock') + ', different size)' + (price[c] ? '' : ' · new strain for this store in a size it buys; price from another store') });
           });
         want = val > 0.01 ? 1 : 0;
       }
