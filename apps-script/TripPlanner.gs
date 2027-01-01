@@ -997,7 +997,7 @@ var VMI = {
 };
 var VMI_TAB = 'VMI Reorders';
 // Action columns first (what Scott reads and fills in), store details after.
-var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'In stock', 'In pipeline', 'Due date', 'Cadence (days)',
+var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'Unit price', 'Line total', 'Order total', 'In stock', 'In pipeline', 'Due date', 'Cadence (days)',
   'Last order', 'Last order date', 'Upsell (suggestion only)', 'Notes', 'Cultivera order #', 'Created'];
 var ORDER_OWNERS_TAB = 'Order Owners';
 
@@ -1134,14 +1134,16 @@ function runVmiReorders(ctx) {
 
   var stamp = Utilities.formatDate(new Date(), ctx.tz, 'yyyy-MM-dd HH:mm');
   var fmt = function (d) { return Utilities.formatDate(d, ctx.tz, 'yyyy-MM-dd'); };
-  var out = [];
+  var out = [], startRow = sh.getLastRow() + 1;
   active.forEach(function (s) {
     var last = lastAny[s.lic];                       // the store's newest order of any kind resets the clock
     var due = _tpAddDays(last.sd, s.cadence);
     if (_tpAddDays(today, VMI.draftLeadDays) < due) return;
     if (drafted[s.lic + '|' + last.n]) return;
-    var basis = s.os.slice(-VMI.basisOrders), units = {};
+    var basis = s.os.slice(-VMI.basisOrders), units = {}, price = {};
     basis.forEach(function (o) { o.pk.forEach(function (l) { units[l.product] = (units[l.product] || 0) + l.units; }); });
+    // Unit price: what this store paid per unit the last time it bought the product.
+    s.os.forEach(function (o) { o.pk.forEach(function (l) { if (l.units > 0 && l.amt > 0) price[l.product] = Math.round(100 * l.amt / l.units) / 100; }); });
     // The store's current name in Cultivera (its newest order), not the CRM account name, which can be stale.
     var name = String(last.client || s.os[s.os.length - 1].client || '').trim();
     if (!name) { var acct = _tpAcctByLicense(ctx, s.lic); name = acct ? acct.name : s.lic; }
@@ -1152,12 +1154,18 @@ function runVmiReorders(ctx) {
     // Keep what can ship now, and what is out of stock but on its way (bulk or finished goods not yet converted).
     var prods = all.filter(function (p) { return (stock[p] || 0) > 0 || pipelineFor(p); });
     var gone = all.length - prods.length;
+    var first = startRow + out.length, lastRow = first + prods.length - 1;
     prods.forEach(function (p, i) {
-      out.push(['Draft', name, s.lic, p, Math.max(1, Math.round(units[p] / basis.length)), '', Math.round(stock[p] || 0), pipelineFor(p),
+      var r = first + i;
+      // Line total follows Approved qty when Scott fills it in, otherwise Suggested qty; the store's
+      // order total sits on its first row and adds up its lines.
+      out.push(['Draft', name, s.lic, p, Math.max(1, Math.round(units[p] / basis.length)), '', price[p] || '',
+        '=IF(F' + r + '="",E' + r + ',F' + r + ')*G' + r, i === 0 ? '=SUM(H' + first + ':H' + lastRow + ')' : '',
+        Math.round(stock[p] || 0), pipelineFor(p),
         fmt(due), s.cadence, last.id, fmt(last.sd), i === 0 ? upsell : '',
         i === 0 && gone ? gone + ' product(s) from its last ' + basis.length + ' orders are out of stock with nothing in the pipeline, left off' : '', '', stamp]);
     });
   });
-  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, VMI_COLS.length).setValues(out);
+  if (out.length) sh.getRange(startRow, 1, out.length, VMI_COLS.length).setValues(out);
   return out.length;
 }
