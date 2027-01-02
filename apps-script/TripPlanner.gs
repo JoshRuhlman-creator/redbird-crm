@@ -975,11 +975,12 @@ function runSampleReorders(ctx) {
 // not a sample, over $0, with packaged (non-bulk) lines. The "Order Owners" tab, kept by
 // the VM job from Cultivera, says who each order belongs to (OrdersLog doesn't).
 // An active VMI store has 2+ VMI orders and its last within VMI.activeDays.
-// Its cadence is the median gap between its last VMI.gaps order dates; it is due on its last
-// order (any kind but samples) + cadence. VMI.draftLeadDays before that, one draft per store
+// Its cadence is the median gap between its last VMI.gaps deliveries; its proposed delivery is
+// when its last order (any kind but samples) reaches it (released, else est. delivery) + cadence.
+// VMI.draftLeadDays before that, one draft per store
 // lands on "VMI Reorders": its usual order (packages × strains × units per strain, from its last VMI.templateOrders VMI orders), filled with what can ship.
-// Suggested qty is its usual order (average units per order over those orders), a stand-in
-// until WSLCB sell-through data is loaded. Scott fills Approved qty (blank = suggested,
+// Suggested qty is its usual units per strain for that package, a stand-in until WSLCB
+// sell-through data is loaded. Scott fills Approved qty (blank = suggested,
 // 0 = leave out) and sets Status to Approve on the store's rows; the VM job then submits
 // the order in Cultivera. Upsell is a suggestion only: nothing is added for it.
 // ══════════════════════════════════════════════════════════════════════════════
@@ -988,7 +989,7 @@ var VMI = {
   activeDays:     90,
   gaps:           6,
   templateOrders: 3,        // the store's usual order is read from its last this-many VMI orders
-  draftLeadDays:  3,
+  draftLeadDays:  14,       // a store's draft appears this many days before its proposed delivery, for Scott to review
   sameRestockDays: 5,       // orders this close together are one restock when working out cadence
   upsellShare:    0.25,     // a category at least this share of active VMI stores buys
   processingTab:  'Status Data'   // Processing 2.0 tab the In pipeline column comes from
@@ -997,7 +998,7 @@ var VMI = {
 };
 var VMI_TAB = 'VMI Reorders';
 // Action columns first (what Scott reads and fills in), store details after.
-var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'Unit price', 'Line total', 'Order total', 'In stock', 'In pipeline', 'Due date', 'Cadence (days)',
+var VMI_COLS = ['Status', 'Store', 'License #', 'Product', 'Suggested qty', 'Approved qty', 'Unit price', 'Line total', 'Order total', 'In stock', 'In pipeline', 'Proposed delivery', 'Cadence (days)',
   'Last order', 'Last order date', 'Upsell (suggestion only)', 'Notes', 'Cultivera order #', 'Created'];
 var ORDER_OWNERS_TAB = 'Order Owners';
 

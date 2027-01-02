@@ -170,7 +170,7 @@ async function buildQueue(sheets) {
         if (q > 0 && x['Product']) lines.push({ product: String(x['Product']).trim(), qty: q });
       });
       jobs.push({ kind: 'vmi', tab: vmi, rows, store: r['Store'], license: String(r['License #'] || '').trim(),
-        est: addDays(today(), VMI_LEAD_DAYS), lines, products: lines.map(l => l.product), statusCol: 'Status', idCol: 'Cultivera order #' });
+        est: vmiDelivery(r['Proposed delivery']), lines, products: lines.map(l => l.product), statusCol: 'Status', idCol: 'Cultivera order #' });
     });
   }
   // Soonest delivery first, so a short run still gets the urgent ones done.
@@ -524,7 +524,13 @@ async function refreshReleases(c, sheets) {
 }
 
 // ── one job ─────────────────────────────────────────────────────────────────
-// An approved VMI reorder: a regular order at standard prices, est. delivery VMI_LEAD_DAYS out.
+// Est. delivery of an approved VMI reorder: the draft's proposed delivery (last delivery + the
+// store's cadence), but never sooner than VMI_LEAD_DAYS out, so fulfillment has time.
+function vmiDelivery(proposed) {
+  const soonest = addDays(today(), VMI_LEAD_DAYS), d = parseDay(proposed);
+  return d && d > soonest ? d : soonest;
+}
+// An approved VMI reorder: a regular order at standard prices, est. delivery from vmiDelivery().
 async function runVmiJob(c, sheets, job, opts) {
   const label = 'VMI reorder for ' + job.store + ' (' + job.license + ')';
   if (!job.lines.length) throw new Error('no line has a quantity above 0');
