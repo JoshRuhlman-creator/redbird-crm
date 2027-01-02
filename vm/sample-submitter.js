@@ -12,7 +12,8 @@
 //                    a "sample" row to Activity_Log.
 //  "Trip Pick List"  (store visits) Cultivera "To submit" → one SUBMITTED order per stop,
 //                    est. delivery = the stop date (Josh drives them).
-//  "VMI Reorders"   (VMI stores)   Status "Approve" → one regular (paid) order per store, the
+//  "VMI Reorders"   (VMI stores)   rows set to "Approve" → one regular (paid) order per store, once
+//                                  none of that store's rows is still "Draft" (the rest set to "Skip"); the
 //                    Approved qty of each line (blank = Suggested qty, 0 = leave out).
 //  "Order Owners"    (written here) Order # → salesperson and portal flag, from the same scan.
 //  "Order Releases" (written here) Order # → release day, read from Cultivera's fulfillment API
@@ -149,14 +150,18 @@ async function buildQueue(sheets) {
   }
   const vmi = await readTab(sheets, VMI_TAB);
   if (vmi) {
-    const groups = {};
+    // Scott decides row by row: Approve (with Approved qty, or the Suggested qty) or Skip. A store's
+    // order goes in only once none of its rows is still Draft, so it never submits half-reviewed.
+    const groups = {}, undecided = {};
     vmi.rows.forEach(r => {
       if (r['Status'] === 'Submitting') stale.push({ tab: vmi, row: r, statusCol: 'Status' });
-      if (!/^approved?$/i.test(String(r['Status'] || '').trim())) return;
-      const k = [r['License #'], r['Last order']].join('|');
+      const k = [r['License #'], r['Last order']].join('|'), st = String(r['Status'] || '').trim();
+      if (/^(draft|)$/i.test(st) && r['Product']) undecided[k] = true;
+      if (!/^approved?$/i.test(st)) return;
       (groups[k] = groups[k] || []).push(r);
     });
     Object.keys(groups).forEach(k => {
+      if (undecided[k]) return;
       const rows = groups[k], r = rows[0];
       const lines = [];
       rows.forEach(x => {

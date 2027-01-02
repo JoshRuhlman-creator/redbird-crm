@@ -977,7 +977,7 @@ function runSampleReorders(ctx) {
 // An active VMI store has 2+ VMI orders and its last within VMI.activeDays.
 // Its cadence is the median gap between its last VMI.gaps order dates; it is due on its last
 // order (any kind but samples) + cadence. VMI.draftLeadDays before that, one draft per store
-// lands on "VMI Reorders": one row per product it bought in its last VMI.basisOrders VMI orders.
+// lands on "VMI Reorders": its usual order (packages × strains × units per strain, from its last VMI.templateOrders VMI orders), filled with what can ship.
 // Suggested qty is its usual order (average units per order over those orders), a stand-in
 // until WSLCB sell-through data is loaded. Scott fills Approved qty (blank = suggested,
 // 0 = leave out) and sets Status to Approve on the store's rows; the VM job then submits
@@ -987,13 +987,13 @@ var VMI = {
   rep:            'Scott Walsh',
   activeDays:     90,
   gaps:           6,
-  basisOrders:    3,
+  templateOrders: 3,        // the store's usual order is read from its last this-many VMI orders
   draftLeadDays:  3,
   sameRestockDays: 5,       // orders this close together are one restock when working out cadence
   upsellShare:    0.25,     // a category at least this share of active VMI stores buys
   processingTab:  'Status Data'   // Processing 2.0 tab the In pipeline column comes from
-  // Suggested qty basis (the note on that header says it): usual order, avg of last 3 VMI orders,
-  // a stand-in until WSLCB sell-through data loads.
+  // Suggested qty basis: the store's usual order (packages × strains × units per strain), a stand-in
+  // until WSLCB sell-through data loads.
 };
 var VMI_TAB = 'VMI Reorders';
 // Action columns first (what Scott reads and fills in), store details after.
@@ -1043,11 +1043,18 @@ function runVmiReorders(ctx) {
   _tpReadTab(ss, 'OrdersLog').forEach(function (r) {
     var id = String(r['Order #'] || ''), n = id.replace(/\D/g, ''), lic = String(r['License #'] || '').trim();
     if (!n || !lic) return;
-    var o = orders[n] || (orders[n] = { n: n, id: id, lic: lic, client: String(r['Client'] || ''), sd: _tpParseDay(r['Submitted Date']), lines: [], sample: true });
+    var o = orders[n] || (orders[n] = { n: n, id: id, lic: lic, client: String(r['Client'] || ''), sd: _tpParseDay(r['Submitted Date']),
+      ed: _tpParseDay(r['Estimated delivery date']), lines: [], sample: true });
     var smp = /^(true|yes|y|1|sample)/i.test(String(r['Sample'] || ''));
     if (!smp) o.sample = false;
     o.lines.push({ product: String(r['Product'] || '').trim(), units: parseFloat(String(r['Units'] || '0').replace(/,/g, '')) || 0,
       amt: parseFloat(String(r['Line Total'] || '0').replace(/[$,]/g, '')) || 0, sample: smp });
+  });
+  // Products each store has bought before (any order, any rep), to flag strains new to it.
+  var storeProducts = {};
+  Object.keys(orders).forEach(function (n) {
+    var o = orders[n];
+    o.lines.forEach(function (l) { if (!l.sample && l.amt > 0) (storeProducts[o.lic] = storeProducts[o.lic] || {})[l.product] = true; });
   });
   // Package sizes each store has bought before (any order, any rep): substitutes stay inside these.
   var storePkgs = {};
@@ -1074,6 +1081,14 @@ function runVmiReorders(ctx) {
     (byStore[o.lic] = byStore[o.lic] || []).push(o);
   });
 
+  var releasedOn = {};
+  _tpReadTab(ss, 'Order Releases').forEach(function (r) {
+    var n = String(r['Order #'] || '').replace(/\D/g, ''), d = _tpParseDay(r['Released']);
+    if (n && d) releasedOn[n] = d;
+  });
+  // When an order reaches the store: released, else estimated delivery, else submitted + a week.
+  var landedOn = function (o) { return releasedOn[o.n] || o.ed || _tpAddDays(o.sd, 7); };
+
   // Active VMI stores and what they buy
   var active = [], catStores = {};
   Object.keys(byStore).forEach(function (lic) {
@@ -1082,7 +1097,10 @@ function runVmiReorders(ctx) {
     if (os.length < 2 || (today - last.sd) / 86400000 > VMI.activeDays) return;
     // Orders a few days apart (a split or a top-up) count as one restock.
     var days = [];
-    os.forEach(function (o) { var t = +o.sd; if (!days.length || (t - days[days.length - 1]) / 86400000 > VMI.sameRestockDays) days.push(t); });
+    // Cadence is the gap between deliveries, not submissions: an order placed early for a later
+    // delivery (Main Street's 12/23 order for 1/18) doesn't shorten it.
+    os.slice().sort(function (a, b) { return landedOn(a) - landedOn(b); })
+      .forEach(function (o) { var t = +landedOn(o); if (!days.length || (t - days[days.length - 1]) / 86400000 > VMI.sameRestockDays) days.push(t); });
     var gaps = [];
     for (var i = 1; i < days.length; i++) gaps.push(Math.round((days[i] - days[i - 1]) / 86400000));
     gaps = gaps.slice(-VMI.gaps);
@@ -1194,75 +1212,85 @@ function runVmiReorders(ctx) {
   var fmt = function (d) { return Utilities.formatDate(d, ctx.tz, 'yyyy-MM-dd'); };
   var out = [], startRow = sh.getLastRow() + 1;
   var left = {}; Object.keys(stock).forEach(function (p) { left[p] = stock[p]; });   // stock not yet put on a draft this run
+  // Every packaged product we could draft: in stock, or ever sold (so pipeline-only products count too).
+  var allProducts = {};
+  Object.keys(stock).concat(Object.keys(anyPrice)).forEach(function (p) { if (_vmiCategory(p)) allProducts[p] = true; });
   active.forEach(function (s) {
     var last = lastAny[s.lic];                       // the store's newest order of any kind resets the clock
-    var due = _tpAddDays(last.sd, s.cadence);
+    // Cadence runs from when the last order reaches the store (released, else estimated delivery,
+    // else submitted + a week), so a big order still on its way pushes the next one out.
+    var landed = landedOn(last);
+    var due = _tpAddDays(landed, s.cadence);
     if (_tpAddDays(today, VMI.draftLeadDays) < due) return;
     if (drafted[s.lic + '|' + last.n]) return;
-    var basis = s.os.slice(-VMI.basisOrders), units = {}, price = {};
-    basis.forEach(function (o) { o.pk.forEach(function (l) { units[l.product] = (units[l.product] || 0) + l.units; }); });
-    // Unit price: what this store paid per unit the last time it bought the product.
-    s.os.forEach(function (o) { o.pk.forEach(function (l) { if (l.units > 0 && l.amt > 0) price[l.product] = Math.round(100 * l.amt / l.units) / 100; }); });
+    // The store's usual order, from its last VMI.templateOrders VMI orders: which package sizes it
+    // buys (in at least half of them), how many strains of each, and how many units per strain.
+    // e.g. Zips: 3 strains of 10pk prerolls at 30, 3 strains of 28g flower at 12.
+    var basis = s.os.slice(-VMI.templateOrders), price = {}, fmtPrice = {}, pk = {};
+    s.os.forEach(function (o) { o.pk.forEach(function (l) {
+      if (l.units > 0 && l.amt > 0) { price[l.product] = Math.round(100 * l.amt / l.units) / 100; fmtPrice[_vmiFormat(l.product)] = price[l.product]; }
+    }); });
+    basis.forEach(function (o, oi) {
+      var per = {};
+      o.pk.forEach(function (l) { if (l.units > 0) { var f = _vmiFormat(l.product); (per[f] = per[f] || []).push(l.units); } });
+      Object.keys(per).forEach(function (f) {
+        var p = pk[f] || (pk[f] = { f: f, orders: 0, strains: [], qtys: [], first: oi, units: 0 });
+        p.orders++; p.strains.push(per[f].length); p.qtys = p.qtys.concat(per[f]); p.units += per[f].reduce(function (x, y) { return x + y; }, 0);
+      });
+    });
+    var med = function (a) { var b = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+    var tpl = Object.keys(pk).map(function (f) { return pk[f]; })
+      .filter(function (p) { return p.orders >= Math.ceil(basis.length / 2) && fmtPrice[p.f]; })
+      .map(function (p) { return { f: p.f, n: Math.max(1, Math.round(med(p.strains))), qty: Math.max(1, Math.round(med(p.qtys))), price: fmtPrice[p.f], units: p.units }; })
+      .sort(function (x, y) { return y.units * y.price - x.units * x.price; });
+    var target = tpl.reduce(function (a, t) { return a + t.n * t.qty * t.price; }, 0);
+    // Strains on the store's last VMI order rotate out when there's something else to send.
+    var lastStrains = {};
+    s.os[s.os.length - 1].pk.forEach(function (l) { lastStrains[l.product] = true; });
     // The store's current name in Cultivera (its newest order), not the CRM account name, which can be stale.
     var name = String(last.client || s.os[s.os.length - 1].client || '').trim();
     if (!name) { var acct = _tpAcctByLicense(ctx, s.lic); name = acct ? acct.name : s.lic; }
     var upsell = Object.keys(catStores).filter(function (c) { return c !== 'Other' && !s.cats[c] && catStores[c] / active.length >= VMI.upsellShare; })
       .sort(function (a, b) { return catStores[b] - catStores[a]; }).slice(0, 2)
       .map(function (c) { return c + ' (' + Math.round(100 * catStores[c] / active.length) + '% of VMI stores buy it)'; }).join(' · ');
-    var all = Object.keys(units).sort(function (a, b) { return units[b] - units[a]; });
-    var qtyOf = function (p) { return Math.max(1, Math.round(units[p] / basis.length)); };
-    // Each line is capped at what can actually ship: stock not yet put on another draft, then what
-    // Processing 2.0 still has coming for that exact product. Whatever it can't cover is made up by
-    // substitutes below.
-    var lines = [], short = {};
-    all.forEach(function (p) {
-      var want = qtyOf(p), fromStock = Math.min(want, Math.floor(left[p] || 0));
-      left[p] = (left[p] || 0) - fromStock;
-      var q = fromStock + pipeTake(p, want - fromStock);
-      if (q > 0) lines.push({ p: p, qty: q, price: price[p] || '', note: q < want ? 'Cut from ' + want + ': only ' + q + ' in stock or coming' : '' });
-      if (q < want) short[p] = want - q;
-    });
-    var prods = lines.map(function (l) { return l.p; });
-    // Fill the rest with substitutes so the draft holds the store's usual order value until Scott
-    // edits it: for each product left off, other strains in the same package (same name up to the
-    // strain) that are in stock and not already on this draft, most stock first, same quantity.
-    var onDraft = {}, onDraftBase = {}; prods.forEach(function (p) { onDraft[p] = true; onDraftBase[p] = true; });
-    var noSub = 0;
-    all.filter(function (p) { return short[p]; }).forEach(function (p) {
-      var want = short[p], fmtKey = _vmiFormat(p);
-      var cands = Object.keys(left).filter(function (c) { return !onDraft[c] && left[c] > 0 && _vmiFormat(c) === fmtKey; })
-        .sort(function (a, b) { return left[b] - left[a]; });
-      cands.forEach(function (c) {
-        if (want <= 0) return;
-        var q = Math.min(want, Math.floor(left[c])); if (q <= 0) return;
-        left[c] -= q; want -= q; onDraft[c] = true;
-        lines.push({ p: c, qty: q, price: price[c] || price[p] || '', note: 'Substitute for ' + p.split(' - ').pop() + (onDraftBase[p] ? ' (short)' : ' (out of stock)') });
+
+    var lines = [], onDraft = {}, total = 0, shortNotes = [];
+    var avail = function (c) { return Math.floor(Math.max(0, left[c] || 0)) + pipeTake(c, 100000, true); };
+    var pick = function (t, count, note) {
+      // Every product in this package that is in stock or coming, not yet on this draft.
+      var cands = Object.keys(allProducts).filter(function (c) { return !onDraft[c] && _vmiFormat(c) === t.f && avail(c) >= Math.ceil(t.qty / 2); })
+        .map(function (c) { return { c: c, a: avail(c), st: Math.floor(Math.max(0, left[c] || 0)) }; })
+        .sort(function (x, y) {
+          return (lastStrains[x.c] ? 1 : 0) - (lastStrains[y.c] ? 1 : 0)      // not on the last order first
+            || (y.a >= t.qty ? 1 : 0) - (x.a >= t.qty ? 1 : 0)               // can fill the usual quantity
+            || (y.st >= t.qty ? 1 : 0) - (x.st >= t.qty ? 1 : 0)             // from stock rather than pipeline
+            || y.a - x.a;
+        });
+      var got = 0;
+      cands.forEach(function (x) {
+        if (got >= count) return;
+        var q = Math.min(t.qty, x.a); if (q < Math.ceil(t.qty / 2)) return;   // not worth a line under half the usual quantity
+        var fromStock = Math.min(q, x.st); left[x.c] = (left[x.c] || 0) - fromStock; pipeTake(x.c, q - fromStock);
+        onDraft[x.c] = true; got++;
+        var p = price[x.c] || t.price;
+        total += q * p;
+        var n = [note, q < t.qty ? 'only ' + q + ' available (usual ' + t.qty + ')' : '', lastStrains[x.c] ? 'also on last order' : '',
+          (storeProducts[s.lic] || {})[x.c] ? '' : 'new strain for this store'].filter(String).join(' · ');
+        lines.push({ p: x.c, qty: q, price: p, note: n, stock: x.st });
       });
-      // Nothing left in that package: make up the same dollar value from another size in the same
-      // family (flower ↔ micro buds, prerolls of any count; not infused, vapes or rosin), same strain
-      // first, but only in a package size this store has bought before.
-      var unitP = price[p] || anyPrice[p] || 0, fam = _vmiFamily(p), strain = p.split(' - ').pop().toLowerCase().trim();
-      if (want > 0 && unitP > 0 && fam) {
-        var val = want * unitP;
-        Object.keys(left).filter(function (c) { return !onDraft[c] && left[c] > 0 && _vmiFamily(c) === fam && (storePkgs[s.lic] || {})[_vmiFormat(c)] && (price[c] || anyPrice[c]); })
-          .sort(function (a, b) {
-            var sa = a.split(' - ').pop().toLowerCase().trim() === strain ? 1 : 0, sb = b.split(' - ').pop().toLowerCase().trim() === strain ? 1 : 0;
-            return sb - sa || left[b] - left[a];
-          })
-          .forEach(function (c) {
-            if (val <= 0.01) return;
-            var cp = price[c] || anyPrice[c], q = Math.min(Math.ceil(val / cp), Math.floor(left[c])); if (q <= 0) return;
-            left[c] -= q; val -= q * cp; onDraft[c] = true;
-            lines.push({ p: c, qty: q, price: cp, note: 'Substitute for ' + p + (onDraftBase[p] ? ' (short' : ' (out of stock') + ', different size)' + (price[c] ? '' : ' · new strain for this store in a size it buys; price from another store') });
-          });
-        want = val > 0.01 ? 1 : 0;
-      }
-      if (want > 0) noSub++;
+      return got;
+    };
+    tpl.forEach(function (t) {
+      var got = pick(t, t.n, '');
+      if (got < t.n) shortNotes.push(t.f.replace(/ - /g, ' ') + ': ' + got + ' of ' + t.n + ' strains available');
     });
-    var nSub = lines.filter(function (l) { return /^Substitute/.test(l.note); }).length;
-    var summary = [];
-    if (nSub) summary.push(nSub + ' substitute line(s) for out-of-stock products from its last ' + basis.length + ' orders, to hold its usual order value');
-    if (noSub) summary.push(noSub + ' out-of-stock product(s) with nothing in stock to substitute, left off');
+    // Short on a package: hold the usual order value with extra strains of the store's other usual packages.
+    tpl.forEach(function (t) {
+      while (total < target - t.qty * t.price / 2 && pick(t, 1, 'extra strain to hold the usual order value')) {}
+    });
+
+    var summary = ['Usual order: ' + tpl.map(function (t) { return t.n + ' × ' + t.f.replace(/ - /g, ' ') + ' @ ' + t.qty; }).join(', ') +
+      ' (last ' + basis.length + ' orders, ~$' + Math.round(target).toLocaleString('en-US') + ')'].concat(shortNotes);
     var first = startRow + out.length, lastRow = first + lines.length - 1;
     lines.forEach(function (l, i) {
       var r = first + i;
@@ -1270,9 +1298,9 @@ function runVmiReorders(ctx) {
       // order total sits on its first row and adds up its lines.
       out.push(['Draft', name, s.lic, l.p, l.qty, '', l.price,
         '=IF(F' + r + '="",E' + r + ',F' + r + ')*G' + r, i === 0 ? '=SUM(H' + first + ':H' + lastRow + ')' : '',
-        Math.round(stock[l.p] || 0), /^Substitute/.test(l.note) ? '' : pipelineFor(l.p),
+        Math.round(stock[l.p] || 0), l.qty > l.stock ? pipelineFor(l.p) : '',
         fmt(due), s.cadence, last.id, fmt(last.sd), i === 0 ? upsell : '',
-        [l.note].concat(i === 0 ? summary : []).filter(String).join(' · '), '', stamp]);
+        (i === 0 ? summary : []).concat([l.note]).filter(String).join(' · '), '', stamp]);
     });
   });
   if (out.length) sh.getRange(startRow, 1, out.length, VMI_COLS.length).setValues(out);
