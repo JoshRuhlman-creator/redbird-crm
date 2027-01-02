@@ -1241,7 +1241,7 @@ function runVmiReorders(ctx) {
     var med = function (a) { var b = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
     var tpl = Object.keys(pk).map(function (f) { return pk[f]; })
       .filter(function (p) { return p.orders >= Math.ceil(basis.length / 2) && fmtPrice[p.f]; })
-      .map(function (p) { return { f: p.f, n: Math.max(1, Math.round(med(p.strains))), qty: Math.max(1, Math.round(med(p.qtys))), price: fmtPrice[p.f], units: p.units }; })
+      .map(function (p) { return { f: p.f, n: Math.max(1, Math.round(p.strains.reduce(function (x, y) { return x + y; }, 0) / basis.length)), qty: Math.max(1, Math.round(med(p.qtys))), price: fmtPrice[p.f], units: p.units }; })
       .sort(function (x, y) { return y.units * y.price - x.units * x.price; });
     var target = tpl.reduce(function (a, t) { return a + t.n * t.qty * t.price; }, 0);
     // Strains on the store's last VMI order rotate out when there's something else to send.
